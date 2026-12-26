@@ -3,7 +3,8 @@
 const QUICK_PROFILES={
  breast:[['HR阳性 / HER2阴性',{hr:'HR阳性',her2:['IHC0','低表达（IHC1+或IHC2+/ISH−）']}],['HER2阳性',{her2:'高表达（IHC3+或IHC2+/ISH+）'}],['三阴性（HR阴性 / HER2阴性）',{hr:'HR阴性',her2:['IHC0','低表达（IHC1+或IHC2+/ISH−）']}],['HR阴性 / HER2低表达',{hr:'HR阴性',her2:'低表达（IHC1+或IHC2+/ISH−）'}]],
  crc:[['MSI-H / dMMR',{msi:'MSI-H / dMMR'}],['MSS / pMMR，RAS / BRAF双野生',{msi:'MSS / pMMR',ras:'野生型',braf:'野生型'}],['MSS / pMMR，RAS突变、BRAF野生',{msi:'MSS / pMMR',ras:'突变阳性',braf:'野生型'}],['MSS / pMMR，RAS野生、BRAF V600E',{msi:'MSS / pMMR',ras:'野生型',braf:'V600E'}]],
- headneck:[['PD-L1 CPS≥1',{}, {method:'CPS',min:1,max:101}],['PD-L1 CPS<1',{}, {method:'CPS',min:0,max:1}]]
+ headneck:[['PD-L1 CPS≥1',{}, {method:'CPS',min:1,max:101}],['PD-L1 CPS<1',{}, {method:'CPS',min:0,max:1}]],
+ pancreas:[['KRAS野生型',{kras:'野生型'}],['KRAS G12突变',{kras:['G12C','G12其他突变']}],['BRCA1/2胚系突变',{brca:'致病 / 可能致病变异'}],['MSI-H / dMMR',{msi:'MSI-H / dMMR'}]]
 };
 const QUICK_PAST={
  egfr:['EGFR靶向药',['egfrused'],['egfrtki']],alk:['ALK靶向药',['alkused'],['alktki']],platinum:['含铂化疗',['platinumused'],['platinum']],immune:['免疫治疗',['immuneused'],['immunefail']],trast:['曲妥珠单抗',['trast'],['trastfail']],hertki:['HER2-TKI',['tkiused'],['tki']],tax:['紫杉类',['taxused'],['taxfail']],endo:['TAM / AI等内分泌',['endocrine'],['aifail']],cdk:['CDK4/6抑制剂',['endocrine','cdkused'],['cdkfail']],oxali:['奥沙利铂 / FOLFOX',['oxali'],[]],irino:['伊立替康 / FOLFIRI',['irino'],[]],arpi:['ARPI',['arpiused'],['arpifail']],doc:['多西他赛',['docused'],['docfail']],adc:['ADC药物',['adcused'],['adcfail']],ritux:['足量利妥昔＋蒽环初治',['rituxused'],['ritux']]

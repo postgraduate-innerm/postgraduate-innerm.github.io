@@ -33,7 +33,8 @@ test('Invalid optional PD-L1 value rejected',`(()=>{let q=fixture();q.pdMethod='
 test('Unknown PS never defaulted to zero',`(()=>{let q=fixture();return quickMatch(q).results.find(r=>r.entry.subtype==='NSCLC · 驱动阴性非鳞癌').missing.includes('PS≤1');})()`);
 test('Explicit PS2 excludes PS0–1 intensified source',`(()=>{let q=fixture();q.ecog='2';return excludes(q,'NSCLC · 驱动阴性非鳞癌');})()`);
 test('NET G3 cannot match known low-differentiated NEC',`(()=>{let q=fixture('net');q.pathology=Q_PATHOLOGY.net[2];return excludes(q,'胰腺NET · G3');})()`);
-test('Uncovered cancers do not use old draft as source',`quickMatch(fixture('liver')).results.length===0&&quickMatch(fixture('pancreas')).results.length===0`);
+test('Uncovered cancers do not use old draft as source',`quickMatch(fixture('liver')).results.length===0`);
+test('Pancreatic cancer 2026 first-line contexts match and respect PS',`quickMatch(fixture('pancreas')).results.length===3&&(()=>{let q=fixture('pancreas');q.ecog='2';return excludes(q,'转移性胰腺癌 · 体能状态良好（ECOG PS 0–1）');})()`);
 test('Custom pathology not auto-diagnosed',`(()=>{let q=fixture();q.pathology='other';q.custom='特殊病理';return quickMatch(q).results.length===0;})()`);
 test('Brand search works',`searchDrugIndex('泰瑞沙')[0].detail.id==='osimertinib'`);
 test('English search ignores case',`searchDrugIndex('OSIMERTINIB')[0].detail.id==='osimertinib'`);

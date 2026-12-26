@@ -27,5 +27,5 @@ test('Global supportive rules remain visible under cancer filter',`(()=>{practic
 test('Query HTML escaped',`(()=>{practiceQuery='<img src=x onerror=alert(1)>';const ok=!renderClinicalHub().includes('<img src=x');practiceQuery='';return ok})()`);
 test('Drug lookup links to specific monitoring and adjustment',`practiceDrugCards(searchDrugIndex('尼拉帕利')[0]).some(x=>x.topic==='adjust')&&practiceDrugCards(searchDrugIndex('尼拉帕利')[0]).some(x=>x.topic==='monitor')`);
 for(const t of run('PRACTICE_TOPICS.map(t=>t[0])'))assert(run(`practiceTopic=${JSON.stringify(t)};practiceResultsHTML().length>200`),t);
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8'),sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');for(const n of ['clinical-practice-data','clinical-practice-ui'])assert(html.includes(n+'.js?v=20261223-1')&&sw.includes(n+'.js?v=20261223-1'));
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8'),sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');for(const n of ['clinical-practice-data','clinical-practice-ui'])assert(html.includes(n+'.js?v=20261226-1')&&sw.includes(n+'.js?v=20261226-1'));
 console.log(JSON.stringify({checks,sections:7,cards:run('PRACTICE_CARDS.length'),regimens:run('REGIMENS.length'),usageRecords:run('allDoseRecords().length'),sourcesValid:true}));

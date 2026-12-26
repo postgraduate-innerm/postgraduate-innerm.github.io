@@ -1002,19 +1002,34 @@ const PRECISION={
   "pancreas": {
     "rows": [
       [
-        "转移性胰腺导管腺癌，胚系BRCA1/2致病变异",
-        "奥拉帕利抑制PARP，使同源重组缺陷细胞难以修复DNA。",
-        "POLO是一线含铂至少16周且未进展时维持；不自动外推PALB2。"
+        "转移性胰腺导管腺癌，胚系BRCA1/2或PALB2突变",
+        "首选含铂化疗；奥拉帕利抑制PARP，使同源重组缺陷细胞难以修复DNA。",
+        "POLO为一线含铂≥16周无进展后奥拉帕利维持（mPFS 7.4 vs 3.8个月，HR 0.53；I级1A类）；维持不自动外推PALB2。"
+      ],
+      [
+        "KRAS野生型局部晚期或转移性胰腺癌",
+        "尼妥珠单抗为抗EGFR单克隆抗体，联合吉西他滨阻断EGFR下游信号。",
+        "NOTABLE中国人群III期（mOS 10.9 vs 8.5个月，HR 0.66；mPFS 4.2 vs 3.6个月），未见4级及以上不良反应；转移性体能良好/较差及局晚一线均为I级推荐。"
+      ],
+      [
+        "KRAS G12突变转移性胰腺癌",
+        "daraxonrasib抑制活化RAS家族GTP酶，联合AG方案。",
+        "RASolute 302 III期（KRAS G12人群500例，mOS 13.2 vs 6.6个月，HR 0.40；mPFS 7.3 vs 3.5个月）；2026版列II级且未列证据级（国内尚未上市、价格高、可及性差，暂不宜一线常规）。"
+      ],
+      [
+        "KRAS G12D突变初治胰腺癌",
+        "HRS-4642为KRAS G12D抑制剂，联合AG方案探索。",
+        "目前仍以临床研究为主；Ib/II期30例初治患者ORR 63.3%、DCR 93.3%，注册性III期研究正在进行。"
+      ],
+      [
+        "MSI-H / dMMR胰腺癌",
+        "PD-1/PD-L1免疫检查点抑制剂恢复抗肿瘤T细胞应答。",
+        "需先行MSI/MMR检测（I级推荐检测）；体能较差者II级1B类推荐，总体人群证据不足，仅限MSI-H/dMMR者。"
       ],
       [
         "NRG1融合",
         "zenocutuzumab为HER2/HER3双靶向抗体，抑制异常HER3信号。",
-        "美国指定先前系统治疗后进展的不可切除/转移腺癌。"
-      ],
-      [
-        "转移性胰腺腺癌的RAS通路",
-        "daraxonrasib抑制活化RAS家族GTP酶。",
-        "美国2026年标签针对既往一线或不适合联合系统治疗者，非只限KRAS G12C；不代表国内获批。"
+        "美国指定先前系统治疗后进展的不可切除/转移腺癌；2026版I级推荐分子检测包含NRG1、NTRK、NRAS、BRAF、RET、MET、FGFR；II级新增Claudin18.2、TROP-2、HER2（供临床试验筛选，不等同已获批）。"
       ]
     ],
     "refs": [
@@ -1876,7 +1891,7 @@ function metricHTML(label,val){
  return val&&!/^(?:[—–-]|未报告|未录入|未给|未列|摘要未|原文未|无数据|不适用)(?:.*)?$/.test(String(val).trim())?'<div class="metric"><small>'+escapeHTML(label)+'</small><strong>'+escapeHTML(val)+'</strong></div>':'';
 }
 function outcomeMetrics(s){
- const html=metricHTML('中位总生存期（OS）',s.os)+metricHTML('中位无进展生存期（PFS）',s.pfs);
+ const html=metricHTML('中位总生存期（OS）',s.os)+metricHTML('中位无进展生存期（PFS）',s.pfs)+metricHTML('客观缓解率（ORR）',s.orr)+metricHTML('疾病控制率（DCR）',s.dcr);
  return html?'<div class="metrics">'+html+'</div>':'';
 }
 
@@ -1884,7 +1899,10 @@ const ONCOLOGY_MECH_SOURCES=[['国家卫健委·新型抗肿瘤药物临床应�
 Object.assign(MECHANISMS,{
   '佐利替尼':'EGFR激酶抑制剂｜阻断突变EGFR驱动信号；中国标签有特定敏感突变合并中枢转移场景。',
   '美凡厄替尼':'不可逆EGFR/HER2激酶抑制剂｜阻断两类受体激酶磷酸化；中国获批局晚/转移性非小细胞肺癌的EGFR L858R一线。',
+  '尼妥珠单抗':'抗EGFR单克隆抗体｜阻断表皮生长因子受体信号；2026版CSCO用于KRAS野生型局部晚期或转移性胰腺癌联合吉西他滨。',
+  '伊立替康脂质体':'拓扑异构酶I抑制剂（脂质体制剂）｜与普通伊立替康剂量和药代动力学不同，不可直接等量互换；2026版并列脂质体伊立替康与国产伊立替康脂质体（II）。',
+  'daraxonrasib':'活化态RAS（ON）抑制剂｜抑制KRAS G12等突变RAS家族GTP酶；国内尚未上市，暂不宜作为一线常规。',
 });
-MECH_KEYS.push('佐利替尼','美凡厄替尼');
+MECH_KEYS.push('佐利替尼','美凡厄替尼','尼妥珠单抗','伊立替康脂质体','daraxonrasib');
 PRECISION.lung.refs.push(['国家药监局 · 佐利替尼','https://english.nmpa.gov.cn/2025-02/19/c_1073661.htm'],['深交所药品注册公告 · 美凡厄替尼','https://disc.static.szse.cn/disc/disk03/finalpage/2025-10-25/57cae36e-13fa-4d15-8551-59348ad42a13.PDF']);
 PRECISION.lung.rows.splice(1,0,['EGFR 19号外显子缺失/L858R伴中枢转移，或单独L858R','佐利替尼阻断EGFR激酶，中国标签为前一情境；美凡厄替尼不可逆抑制EGFR/HER2激酶，中国标签为后一情境。','均核对局晚/转移一线条件；美凡厄替尼的中国获批人群不是所有EGFR敏感突变。']);
