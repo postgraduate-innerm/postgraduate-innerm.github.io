@@ -4,7 +4,7 @@ const {JSDOM,VirtualConsole}=require('jsdom');
 const BASE=process.env.TCM_TEST_URL||'http://127.0.0.1:8765/tcm/';
 const fs=require('node:fs'),path=require('node:path');
 const root=path.resolve(__dirname,'../..');
-const server=process.env.TCM_TEST_URL?null:require('node:http').createServer((req,res)=>{let p=path.join(root,decodeURIComponent(new URL(req.url,BASE).pathname));if(p.endsWith('/'))p+='index.html';if(!p.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}try{const data=fs.readFileSync(p);res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'text/html');res.end(data);}catch{res.writeHead(404);res.end();}});
+const server=process.env.TCM_TEST_URL?null:require('node:http').createServer((req,res)=>{let p=path.join(root,decodeURIComponent(new URL(req.url,BASE).pathname));if(p.endsWith('/')||p.endsWith(path.sep))p+='index.html';if(!p.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}try{const data=fs.readFileSync(p);res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'text/html');res.end(data);}catch{res.writeHead(404);res.end();}});
 const errors=[];
 const vc=new VirtualConsole();vc.on('jsdomError',e=>{if(!/Not implemented: (window.scrollTo|navigation)/.test(e.message))errors.push(e.message);console.error(e.message,e.detail?.stack||'');});
 async function load(url=BASE,seed){const dom=await JSDOM.fromURL(url,{resources:'usable',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){if(seed)w.localStorage.setItem('tcm-daily-fsrs6-v1',JSON.stringify(seed));w.scrollTo=()=>{};w.alert=()=>{};w.matchMedia=()=>({matches:false,addListener(){},removeListener(){}});}});await new Promise((resolve,reject)=>{if(dom.window.document.readyState==='complete')return resolve();dom.window.addEventListener('load',resolve);setTimeout(()=>reject(Error('load timeout')),10000).unref();});return dom;}
@@ -71,8 +71,31 @@ function input(w,text){const s=w.document.getElementById('search');s.value=text;
    assert.ok(doc.querySelector('main').textContent.includes('PDF 第 '+(e.pages[0]+15)+' 页'),e.id);
  }
  await go(w,'shennong/supp-28');assert.match(doc.querySelector('main').textContent,/黄土汤/);assert.match(doc.querySelector('main').textContent,/PDF 第 144 页/);
+ // Verify full 278-herb completeness, 50 Word-doc drugs, and 423-entry Shennong + 常用加味 coverage.
+ assert.equal(w.TCM_DIAGNOSTICS.herbs,278);assert.equal(w.TCM_DIAGNOSTICS.wordHerbs,50);assert.equal(w.TCM_DIAGNOSTICS.shennongTotal,423);
+ const allWordNames=['绞股蓝','胆南星','鬼箭羽','重楼','山慈菇','白花蛇舌草','漏芦','白英','蛇莓','土贝母','浮海石','木蝴蝶','商陆','半枝莲','土茯苓','石见穿','半边莲','全蝎','乌梢蛇','菝葜','瓦楞子','蒲黄','水蛭','刺猬皮','壁虎','拳参','藤梨根','白矾','忍冬藤','鸡骨草','皂角刺','莪术','三棱','蜈蚣','九香虫','五灵脂','海螵蛸','石榴皮','猫爪草','伸筋草','五指毛桃','石上柏','穿山龙','锁阳','覆盆子','金樱子','郁李仁','葫芦巴','金荞麦','沙苑子'];
+ for(const name of Object.keys(w.TCM_HERB_ENCYCLOPEDIA.herbs)){
+   await go(w,'herb/'+encodeURIComponent(name));
+   const txt=doc.querySelector('main').textContent;
+   assert.ok(!txt.includes('待按专条原文核实'),'missing taste/meridian: '+name);
+   assert.ok(!txt.includes('专条功效待核'),'missing effect: '+name);
+   assert.ok(txt.includes('主治要点'),'missing indications: '+name);
+   assert.ok(txt.includes('本草典籍原文'),'missing classical text: '+name);
+ }
+ for(const wn of allWordNames){assert.ok(w.TCM_HERB_ENCYCLOPEDIA.herbs[wn]&&w.TCM_HERB_ENCYCLOPEDIA.herbs[wn].wordGroup,'missing word herb: '+wn);}
+ await go(w,'shennong');
+ doc.getElementById('shenClear').click();
+ doc.querySelector('[data-shen-cat="常用加味"]').click();
+ assert.match(doc.getElementById('shenCount').textContent,/^50 条/);
+ for(const e of w.TCM_SHENNONG_SUPPLEMENT.addedEntries){
+   await go(w,'shennong/'+e.id);
+   const txt=doc.querySelector('main').textContent;
+   assert.ok(txt.includes(e.title)&&txt.includes(e.taste)&&txt.includes(e.effect)&&txt.includes(e.indications),e.id);
+ }
+ await go(w,'shennong/main-50');assert.match(doc.querySelector('main').textContent,/紫芝/);
+ await go(w,'shennong/supp-12');assert.match(doc.querySelector('main').textContent,/王不留行散/);assert.match(doc.querySelector('main').textContent,/祛风除湿/);
  await go(w,'herb');input(w,'朱砂');assert.ok(doc.querySelector('#results a[href="#shennong/main-1"]'));
- console.log('PASS: all 385 source entries, four source sections, duplicate names, original page anchors, linked search, favorites and theory.');
+ console.log('PASS: all 385 source entries + 38 Word-doc entries (423 total), all 278 herbs complete, 50 Word-doc drugs verified.');
  // Every formula must render its complete, unchanged source string.
  for(const f of w.TCM_DATA){await go(w,'formula/'+f.id);assert.equal(doc.querySelector('.raw-dose').textContent,'原录全文：'+f.dose,'dose mismatch: '+f.id);assert.ok(doc.querySelectorAll('.dose-chip').length>0,'no parsed items: '+f.id);assert.ok(doc.querySelector('main').textContent.includes(w.TCM_FORMULA_UPDATES.clinical[f.id][0]));assert.ok(doc.querySelector('main').textContent.includes(w.TCM_FORMULA_UPDATES.clinical[f.id][1]));if(w.TCM_FORMULA_UPDATES.word[f.id])assert.equal(doc.querySelector('.song').dataset.originalSong,w.TCM_FORMULA_UPDATES.word[f.id].song);}
  assert.equal(JSON.stringify(w.TCM_DATA.map(f=>({id:f.id,name:f.name,dose:f.dose,source:f.source}))),original);
