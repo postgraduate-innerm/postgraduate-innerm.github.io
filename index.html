@@ -9,34 +9,151 @@
   <meta name="apple-mobile-web-app-title" content="出科考核" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="format-detection" content="telephone=no" />
-  <meta name="description" content="27个科室的中西医结合出科考核练习，每场100道题，计时60分钟。" />
+  <meta name="description" content="27个科室的中西医结合出科考核练习，支持账号云端同步、个人错题本、历史成绩复盘与管理员统计。" />
   <link rel="icon" type="image/png" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" sizes="180x180" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="style.css?v=20261221-watermark" />
+  <link rel="stylesheet" href="style.css?v=20261229-cloud5" />
   <title>中西医结合出科考核</title>
 </head>
 <body>
   <div id="app" class="app-shell">
-    <section id="setupView" class="view setup-view">
+
+    <!-- 1. 登录 / 注册视图 -->
+    <section id="authView" class="view auth-view">
       <header class="setup-head">
         <img class="app-logo" src="assets/icon-512.png" alt="参考图标" />
-        <div class="brand-lines"><strong>中西医结合出科考核</strong><small>27 个科室 · 练习题库 · 支持考核 1/2</small></div>
+        <div class="brand-lines">
+          <strong>中西医结合出科考核</strong>
+          <small>27 个科室 · 云端同步成绩与错题 · 换手机不丢失</small>
+        </div>
       </header>
+
+      <div class="setup-content auth-card">
+        <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+          <button type="button" class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true">账号登录</button>
+          <button type="button" class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">新学员注册</button>
+        </div>
+
+        <div id="authLegacyNotice" class="notice-banner hidden"></div>
+
+        <!-- 登录表单 -->
+        <form id="loginForm" class="auth-form" novalidate>
+          <label class="field-label" for="loginIdInput">手机号或学号</label>
+          <input class="field" type="text" id="loginIdInput" maxlength="32" inputmode="email" placeholder="请输入已注册的手机号或学号" required autocomplete="username" />
+
+          <label class="field-label" for="loginPasswordInput">登录密码</label>
+          <input class="field" type="password" id="loginPasswordInput" maxlength="72" placeholder="请输入登录密码" required autocomplete="current-password" />
+
+          <p class="form-error hidden" id="loginError"></p>
+          <button class="primary-btn auth-submit" id="loginSubmitBtn" type="submit">登录并进入系统 →</button>
+          <p class="auth-hint">首次使用请切换到上方「新学员注册」，仅需手机号或学号即可快速建档，无需短信验证码。</p>
+        </form>
+
+        <!-- 注册表单 -->
+        <form id="registerForm" class="auth-form hidden" novalidate>
+          <label class="field-label" for="regLoginId">手机号或学号（作为登录账号）</label>
+          <input class="field" type="text" id="regLoginId" maxlength="32" placeholder="如 13800138000 或 202601001" required autocomplete="username" />
+
+          <label class="field-label" for="regFullName">真实姓名</label>
+          <input class="field" type="text" id="regFullName" maxlength="30" placeholder="请输入姓名" required autocomplete="name" />
+
+          <label class="field-label" for="regPhone">联系手机号（若上方已填手机号可留空）</label>
+          <input class="field" type="tel" id="regPhone" maxlength="20" inputmode="tel" placeholder="选填，用于考卷水印与联系" autocomplete="tel" />
+
+          <label class="field-label" for="regDepartment">常用科室（选填）</label>
+          <select class="field" id="regDepartment">
+            <option value="">暂不设置，开考时选择</option>
+          </select>
+
+          <label class="field-label" for="regPassword">设置登录密码</label>
+          <input class="field" type="password" id="regPassword" maxlength="72" placeholder="至少 6 位字符" required autocomplete="new-password" />
+
+          <label class="field-label" for="regPasswordConfirm">确认登录密码</label>
+          <input class="field" type="password" id="regPasswordConfirm" maxlength="72" placeholder="请再次输入密码" required autocomplete="new-password" />
+
+          <p class="form-error hidden" id="registerError"></p>
+          <button class="primary-btn auth-submit" id="registerSubmitBtn" type="submit">完成注册并登录 →</button>
+          <p class="auth-hint">普通注册账号默认为学员权限；管理员身份仅能通过数据库安全策略授权。</p>
+        </form>
+
+        <p class="js-warning" id="jsWarning">⚠️ 当前页面还未启动交互脚本。请使用 Safari 或 Chrome 打开网页版。</p>
+        <p class="privacy">本系统仅用于中西医结合临床出科考核练习，您的学习记录和错题将加密保存在云端数据库中，仅本人与授权管理员可按权限查看。</p>
+      </div>
+    </section>
+
+    <!-- 2. 开始考试视图（首页） -->
+    <section id="setupView" class="view setup-view has-app-tabs hidden">
+      <header class="setup-head setup-head-compact">
+        <img class="app-logo" src="assets/icon-512.png" alt="参考图标" />
+        <div class="brand-lines">
+          <strong>中西医结合出科考核</strong>
+          <small>27 个科室 · 云端同步 · 支持考核 1/2</small>
+        </div>
+      </header>
+
+      <div class="user-banner" id="userBanner">
+        <div class="user-avatar" id="userAvatar">学</div>
+        <div class="user-meta">
+          <div class="user-name-row">
+            <strong id="bannerUserName">加载中...</strong>
+            <span class="role-badge hidden" id="bannerRoleBadge">管理员</span>
+          </div>
+          <small id="bannerUserSub">账号同步已就绪</small>
+        </div>
+        <button type="button" class="mini-ghost-btn" id="quickLogoutBtn">退出</button>
+      </div>
+
+      <!-- 本地旧记录一键迁移提示条 -->
+      <div class="migration-card hidden" id="migrationCard">
+        <div class="migration-body">
+          <strong>发现本机历史练习记录</strong>
+          <p id="migrationDesc">检测到当前浏览器中保存有未上传的考试记录，同步后换手机也能查看。</p>
+        </div>
+        <div class="migration-actions">
+          <button type="button" class="mini-primary-btn" id="migrateNowBtn">同步到云端</button>
+          <button type="button" class="mini-ghost-btn" id="dismissMigrateBtn">暂不同步</button>
+        </div>
+      </div>
+
+      <!-- 离线待补传提示条 -->
+      <div class="migration-card warn-card hidden" id="pendingSyncCard">
+        <div class="migration-body">
+          <strong>有 1 份交卷结果待上传云端</strong>
+          <p>上次交卷时网络不稳定，成绩已暂存在本机。</p>
+        </div>
+        <div class="migration-actions">
+          <button type="button" class="mini-primary-btn" id="retryPendingSyncBtn">立即补传</button>
+        </div>
+      </div>
+
+      <!-- 云端跨设备续考提示条 -->
+      <div class="cloud-resume-card hidden" id="cloudResumeCard">
+        <div class="cloud-resume-head">
+          <span class="sync-pill">☁️ 云端进行中</span>
+          <span class="cloud-resume-time" id="cloudResumeTime"></span>
+        </div>
+        <div class="cloud-resume-title" id="cloudResumeTitle"></div>
+        <div class="cloud-resume-sub" id="cloudResumeSub"></div>
+        <button type="button" class="resume-btn cloud-resume-btn" id="cloudResumeBtn">继续云端未完成的考试 →</button>
+      </div>
+
       <div class="install-strip" id="installStrip">
         <div class="install-mark" aria-hidden="true">＋</div>
         <div class="install-text"><strong>添加到手机主屏幕</strong><small>全屏体验 · 题库离线可用</small></div>
         <button type="button" id="installBtn" class="install-trigger">安装方法</button>
       </div>
+
       <div class="setup-content">
-        <h1>开始考试</h1><p class="lead">先填写个人信息，再选择科室及考核场次。</p>
+        <h1>开始考试</h1>
+        <p class="lead">个人信息已自动关联当前账号，选择科室及考核场次即可开考。</p>
         <form id="setupForm" novalidate>
-          <label class="field-label" for="personName">姓名</label>
-          <input class="field" type="text" id="personName" maxlength="20" placeholder="请输入姓名" required autocomplete="name" />
-          <label class="field-label" for="personPhone">手机号码</label>
-          <input class="field" type="tel" id="personPhone" maxlength="20" inputmode="tel" placeholder="请输入手机号码（仅保存在本机）" required autocomplete="tel" />
+          <label class="field-label" for="personName">考生姓名</label>
+          <input class="field" type="text" id="personName" maxlength="30" placeholder="请输入姓名" required autocomplete="name" />
+          <label class="field-label" for="personPhone">手机号码 / 学号</label>
+          <input class="field" type="text" id="personPhone" maxlength="32" placeholder="用于试卷信息与防截屏水印" required />
           <label class="field-label" for="department">考试科室</label>
-                    <select class="field" id="department" required>
+          <select class="field" id="department" required>
             <option value="">点击选择考试科室（共27个）</option>
             <option value="ICU">ICU</option>
             <option value="超声医学科">超声医学科</option>
@@ -98,7 +215,6 @@
               <label class="dept-chip"><input type="radio" name="deptQuick" value="肿瘤科"><span>肿瘤科</span></label>
             </div>
           </details>
-          <p class="js-warning" id="jsWarning">⚠️ 当前页面还未启动交互脚本。如果你是在聊天附件或 iPhone“文件”中预览，通常不能运行考试。需要通过 Safari 打开已部署的网页版，才能进入考试。</p>
 
           <label class="field-label">考核场次</label>
           <div class="round-picker" role="radiogroup" aria-label="考核场次">
@@ -108,30 +224,40 @@
           <div class="exam-facts">
             <div><b>100</b><span>试题总数</span></div><div><b>60</b><span>考试分钟</span></div><div><b>3</b><span>A1 / A2 / X 题型</span></div>
           </div>
-          <div class="mix-desc">题型配比：A1 型 50 题（单选） · A2 型 30 题（单选） · X 型 20 题（多选）。每次开考随机生成试卷。</div>
+          <div class="mix-desc">题型配比：A1 型 50 题（单选） · A2 型 30 题（单选） · X 型 20 题（多选）。作答进度实时同步至云端。</div>
           <button class="primary-btn" id="startBtn" type="submit">进入考试 →</button>
         </form>
         <button class="resume-btn hidden" id="resumeBtn">继续上次未完成的考试</button>
-        <p class="privacy">本程序用于出科考核练习，题目为练习题，不代表医院正式题库。姓名与电话仅存储在当前浏览器中，不上传服务器。</p>
+        <p class="privacy">本程序用于出科考核练习，题目为练习题，不代表医院正式题库。答题记录与错题会自动同步到你的云端个人账号。</p>
       </div>
     </section>
 
+    <!-- 3. 考试作答视图 -->
     <section id="examView" class="view exam-view hidden">
       <div class="exam-top">
         <div class="title-row">
           <button class="back-btn" id="backBtn" aria-label="返回">‹</button>
           <div id="examTitle" class="exam-title">儿科出科考核 1</div>
-          <button class="settings-btn" id="settingsBtn" aria-label="设置"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M16 4h8l1.2 4.2 3.9 1.8 4-1.8 5.2 6-2.6 3.4.3 4.7 2.5 3.3-5.2 6-4-1.8-3.9 1.8L24 36h-8l-1.2-4.4-3.9-1.8-4 1.8-5.2-6L4.2 22l.2-4.6L1.7 14l5.2-6 4 1.8 3.9-1.8L16 4Z"/><circle cx="20" cy="20" r="6"/></svg><span>☰</span></button>
+          <button class="settings-btn" id="settingsBtn" aria-label="设置">
+            <svg class="icon-gear" viewBox="0 0 40 40" aria-hidden="true"><path d="M16 4h8l1.2 4.2 3.9 1.8 4-1.8 5.2 6-2.6 3.4.3 4.7 2.5 3.3-5.2 6-4-1.8-3.9 1.8L24 36h-8l-1.2-4.4-3.9-1.8-4 1.8-5.2-6L4.2 22l.2-4.6L1.7 14l5.2-6 4 1.8 3.9-1.8L16 4Z"/><circle cx="20" cy="20" r="6"/></svg>
+            <svg class="icon-bars" viewBox="0 0 26 40" aria-hidden="true"><line x1="2" y1="8" x2="23" y2="8"/><line x1="2" y1="20" x2="23" y2="20"/><line x1="2" y1="32" x2="23" y2="32"/></svg>
+          </button>
         </div>
-        <div class="candidate-row"><span class="candidate" id="candidateLabel"></span><span class="countdown" id="countdown">60:00</span></div>
+        <div class="candidate-row">
+          <span class="candidate" id="candidateLabel"></span>
+          <span class="countdown" id="countdown">60:00</span>
+        </div>
         <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
       </div>
-      <div class="question-scroll" id="questionScroll">
-        <div class="question-stem"><span id="questionHeader"></span><span id="questionText"></span></div>
-        <div class="options-list" id="optionsList"></div>
-        <div class="question-extra"><span class="mini-note" id="miniNote"></span></div>
+      <div class="exam-content-stage">
+        <div class="question-scroll" id="questionScroll">
+          <div class="question-stem"><span id="questionHeader"></span><span id="questionText"></span></div>
+          <div class="options-list" id="optionsList"></div>
+          <div class="question-extra"><span class="mini-note" id="miniNote"></span></div>
+        </div>
+        <div class="pager persistent-pager"><button id="prevBtn">上一题</button><button id="nextBtn">下一题</button></div>
+        <div class="exam-watermark hidden" data-watermark-layer aria-hidden="true"><span></span><span></span><span></span></div>
       </div>
-      <div class="pager persistent-pager"><button id="prevBtn">上一题</button><button id="nextBtn">下一题</button></div>
       <div class="bottom-fixed">
         <div class="action-toolbar">
           <button class="action-btn submit" id="submitBtn"><img src="assets/submit.png" alt="" /><span>交卷</span></button>
@@ -150,17 +276,225 @@
       </div>
     </section>
 
+    <!-- 4. 成绩结果视图 -->
     <section id="resultView" class="view result-view hidden">
       <header class="result-head"><button id="resultHome" aria-label="返回首页">‹</button><strong>模拟考试成绩</strong><span></span></header>
       <div class="result-body">
-        <div class="score-hero"><small>本次考试得分</small><strong id="resultScore">0</strong><span>满分 100 分</span></div>
+        <div class="score-hero">
+          <small>本次考试得分</small>
+          <strong id="resultScore">0</strong>
+          <span>满分 100 分</span>
+          <div class="result-sync-badge" id="resultSyncBadge">☁️ 正在同步成绩与错题到云端...</div>
+        </div>
         <div class="result-meta" id="resultMeta"></div>
         <div class="result-stats" id="resultStats"></div>
-        <div class="result-actions"><button class="primary-btn" id="reviewBtn">查看试题与解析</button><button class="outline-btn" id="restartBtn">重新组卷</button><button class="outline-btn" id="exportBtn">导出成绩文本</button></div>
-        <p class="privacy">此成绩仅来自本地模拟题库，不能作为正式考试证明或医院考核记录。</p>
+        <div class="result-actions">
+          <button class="primary-btn" id="reviewBtn">查看试题与解析</button>
+          <button class="outline-btn" id="resultToWrongBtn">进入个人中心查看错题本</button>
+          <button class="outline-btn" id="restartBtn">重新组卷</button>
+          <button class="outline-btn" id="exportBtn">导出成绩文本</button>
+        </div>
+        <p class="privacy">此成绩仅来自模拟练习题库，不能作为正式考试证明或医院考核记录。</p>
+      </div>
+      <div class="exam-watermark hidden" data-watermark-layer aria-hidden="true"><span></span><span></span><span></span></div>
+    </section>
+
+    <!-- 5. 个人中心视图 -->
+    <section id="profileView" class="view panel-view has-app-tabs hidden">
+      <header class="panel-head">
+        <div>
+          <strong>个人中心</strong>
+          <small id="profileHeaderSub">我的学习档案与错题本</small>
+        </div>
+        <button type="button" class="mini-ghost-btn" id="profileRefreshBtn">刷新</button>
+      </header>
+
+      <div class="panel-body">
+        <div class="kpi-grid compact-kpi" id="profileKpiGrid">
+          <div class="kpi-card"><b id="kpiMyExams">0</b><span>累计交卷</span></div>
+          <div class="kpi-card"><b id="kpiMyAvg">--</b><span>平均分</span></div>
+          <div class="kpi-card"><b id="kpiMyBest">--</b><span>最高分</span></div>
+          <div class="kpi-card"><b id="kpiMyWrong">0</b><span>待攻克错题</span></div>
+        </div>
+
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="seg-tab active" data-profile-tab="history">考试成绩</button>
+          <button type="button" class="seg-tab" data-profile-tab="wrong">错题本</button>
+          <button type="button" class="seg-tab" data-profile-tab="account">个人资料</button>
+        </div>
+
+        <!-- 个人中心 - 考试成绩 -->
+        <div id="profileTabHistory" class="tab-panel">
+          <div id="historyList" class="card-list"></div>
+        </div>
+
+        <!-- 个人中心 - 错题本 -->
+        <div id="profileTabWrong" class="tab-panel hidden">
+          <div class="filter-bar">
+            <select class="filter-select" id="wrongDeptFilter">
+              <option value="">全部科室</option>
+            </select>
+            <select class="filter-select" id="wrongTypeFilter">
+              <option value="">全部题型</option>
+              <option value="A1">A1 单选</option>
+              <option value="A2">A2 单选</option>
+              <option value="X">X 多选</option>
+            </select>
+            <select class="filter-select" id="wrongStatusFilter">
+              <option value="unmastered">待攻克</option>
+              <option value="all">全部错题</option>
+              <option value="mastered">已掌握</option>
+            </select>
+          </div>
+          <div class="wrong-summary-line" id="wrongSummaryLine"></div>
+          <div id="wrongList" class="card-list"></div>
+        </div>
+
+        <!-- 个人中心 - 个人资料与密码 -->
+        <div id="profileTabAccount" class="tab-panel hidden">
+          <div class="section-card">
+            <h3>基本资料</h3>
+            <form id="profileEditForm" novalidate>
+              <label class="field-label" for="profLoginId">登录账号（不可修改）</label>
+              <input class="field" type="text" id="profLoginId" disabled />
+
+              <label class="field-label" for="profFullName">姓名</label>
+              <input class="field" type="text" id="profFullName" maxlength="30" required />
+
+              <label class="field-label" for="profPhone">手机号码</label>
+              <input class="field" type="tel" id="profPhone" maxlength="20" inputmode="tel" />
+
+              <label class="field-label" for="profStudentNo">学号 / 工号</label>
+              <input class="field" type="text" id="profStudentNo" maxlength="32" />
+
+              <label class="field-label" for="profDept">常用科室</label>
+              <select class="field" id="profDept">
+                <option value="">未设置</option>
+              </select>
+
+              <button type="submit" class="primary-btn form-btn" id="saveProfileBtn">保存个人资料</button>
+            </form>
+          </div>
+
+          <div class="section-card">
+            <h3>修改登录密码</h3>
+            <form id="passwordChangeForm" novalidate>
+              <label class="field-label" for="newPasswordInput">新密码（至少 6 位）</label>
+              <input class="field" type="password" id="newPasswordInput" maxlength="72" placeholder="输入新密码" required autocomplete="new-password" />
+              <label class="field-label" for="confirmNewPasswordInput">确认新密码</label>
+              <input class="field" type="password" id="confirmNewPasswordInput" maxlength="72" placeholder="再次输入新密码" required autocomplete="new-password" />
+              <button type="submit" class="outline-btn full-btn form-btn" id="savePasswordBtn">更新密码</button>
+            </form>
+          </div>
+
+          <div class="section-card">
+            <h3>最近登录记录</h3>
+            <div id="myLoginLogsList" class="mini-log-list"></div>
+          </div>
+
+          <button type="button" class="danger-outline-btn full-btn" id="profileLogoutBtn">退出当前账号</button>
+        </div>
       </div>
     </section>
 
+    <!-- 6. 管理员后台视图（仅 role='admin' 可见且由数据库 RLS 强制验证） -->
+    <section id="adminView" class="view panel-view admin-view has-app-tabs hidden">
+      <header class="panel-head admin-head">
+        <div>
+          <strong>管理员后台</strong>
+          <small>用户名单 · 登录记录 · 全站学习统计</small>
+        </div>
+        <button type="button" class="mini-primary-btn" id="adminRefreshBtn">刷新数据</button>
+      </header>
+
+      <div class="panel-body">
+        <div class="kpi-grid admin-kpi" id="adminKpiGrid">
+          <div class="kpi-card"><b id="admTotalUsers">0</b><span>注册用户</span></div>
+          <div class="kpi-card"><b id="admActive7d">0</b><span>7日活跃</span></div>
+          <div class="kpi-card"><b id="admTotalLogins">0</b><span>累计登录</span></div>
+          <div class="kpi-card"><b id="admSubmittedExams">0</b><span>累计交卷</span></div>
+          <div class="kpi-card"><b id="admAvgScore">--</b><span>全站平均分</span></div>
+          <div class="kpi-card"><b id="admPassRate">--</b><span>及格率(≥60)</span></div>
+        </div>
+
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="seg-tab active" data-admin-tab="users">用户名单</button>
+          <button type="button" class="seg-tab" data-admin-tab="stats">学习统计</button>
+          <button type="button" class="seg-tab" data-admin-tab="logins">登录记录</button>
+          <button type="button" class="seg-tab" data-admin-tab="security">权限策略</button>
+        </div>
+
+        <!-- 管理员 - 用户名单 -->
+        <div id="adminTabUsers" class="tab-panel">
+          <div class="admin-toolbar">
+            <input type="search" class="field search-field" id="adminUserSearch" placeholder="搜索姓名、手机号、学号或科室..." />
+            <button type="button" class="mini-ghost-btn" id="exportUsersCsvBtn">导出名单 CSV</button>
+          </div>
+          <div id="adminUsersList" class="card-list"></div>
+        </div>
+
+        <!-- 管理员 - 学习统计 -->
+        <div id="adminTabStats" class="tab-panel hidden">
+          <div class="section-card">
+            <div class="section-title-row">
+              <h3>各科室考核统计</h3>
+              <button type="button" class="mini-ghost-btn" id="exportExamsCsvBtn">导出成绩 CSV</button>
+            </div>
+            <div id="adminDeptStats" class="dept-stats-list"></div>
+          </div>
+
+          <div class="section-card">
+            <h3>最新交卷明细（最近 60 场）</h3>
+            <div id="adminRecentExams" class="card-list"></div>
+          </div>
+        </div>
+
+        <!-- 管理员 - 登录记录 -->
+        <div id="adminTabLogins" class="tab-panel hidden">
+          <div class="section-card">
+            <h3>全站登录记录（最近 60 条）</h3>
+            <div id="adminRecentLogins" class="mini-log-list"></div>
+          </div>
+        </div>
+
+        <!-- 管理员 - 安全与权限策略 -->
+        <div id="adminTabSecurity" class="tab-panel hidden">
+          <div class="section-card security-info-card">
+            <h3>数据库安全策略（RLS）状态</h3>
+            <ul class="security-list">
+              <li><b>行级数据隔离</b>：普通学员仅可查询与修改自己的资料、考试记录、答题明细与错题本，跨账号访问在数据库层自动返回空集。</li>
+              <li><b>防自助提权保护</b>：注册接口强制写入 <code>role = 'student'</code>，数据库触发器禁止任何前端 API 修改 <code>role</code> 字段，防止用户自行注册或篡改为管理员。</li>
+              <li><b>密钥隔离</b>：前端仅使用公开 <code>Publishable key</code>，绝不暴露 <code>service_role</code>、Secret key 或数据库密码。</li>
+            </ul>
+            <div class="sql-tip-box">
+              <div class="sql-tip-head">
+                <strong>新增管理员方式（仅在 Supabase SQL Editor 执行）</strong>
+                <button type="button" class="mini-ghost-btn" id="copyAdminSqlBtn">复制 SQL</button>
+              </div>
+              <pre id="adminGrantSql">UPDATE public.profiles SET role = 'admin' WHERE login_id = '替换为手机号或学号';</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部主导航（用于首页 / 个人中心 / 管理员后台） -->
+    <nav class="app-tabs hidden" id="appTabs" aria-label="主功能导航">
+      <button type="button" class="app-tab active" data-app-tab="setupView">
+        <img src="assets/exam.png" alt="" />
+        <span>考试</span>
+      </button>
+      <button type="button" class="app-tab" data-app-tab="profileView">
+        <img src="assets/mine.png" alt="" />
+        <span>个人中心</span>
+      </button>
+      <button type="button" class="app-tab hidden" id="adminNavTab" data-app-tab="adminView">
+        <img src="assets/teach.png" alt="" />
+        <span>管理后台</span>
+      </button>
+    </nav>
+
+    <!-- Overlays -->
     <div class="overlay hidden" id="installOverlay" role="dialog" aria-modal="true" aria-label="安装到主屏幕">
       <div class="sheet install-sheet">
         <div class="sheet-head"><strong>添加到手机主屏幕</strong><button data-close="installOverlay" aria-label="关闭">×</button></div>
@@ -168,6 +502,7 @@
         <button class="primary-btn install-close" id="installCloseBtn">知道了</button>
       </div>
     </div>
+
     <div class="overlay hidden" id="cardOverlay" role="dialog" aria-modal="true" aria-label="答题卡">
       <div class="sheet card-sheet">
         <div class="sheet-head"><strong>答题卡</strong><button data-close="cardOverlay" aria-label="关闭">×</button></div>
@@ -179,24 +514,58 @@
     </div>
 
     <div class="overlay hidden" id="settingsOverlay" role="dialog" aria-modal="true" aria-label="考试设置">
-      <div class="sheet settings-sheet"><div class="sheet-head"><strong>考试设置</strong><button data-close="settingsOverlay" aria-label="关闭">×</button></div>
-        <p class="settings-item">本场考试：<b>60 分钟 / 100 题</b></p><div class="settings-item">文字大小 <button class="font-btn" data-size="-1">A-</button> <button class="font-btn" data-size="1">A+</button></div>
-        <p class="sheet-hint">考试进度自动保存在本机。返回首页后仍可继续答题；再次开考会替换原试卷。</p>
-        <button class="outline-btn full" id="exitExam">返回考试设置页面</button>
+      <div class="sheet settings-sheet">
+        <div class="sheet-head"><strong>考试设置</strong><button data-close="settingsOverlay" aria-label="关闭">×</button></div>
+        <p class="settings-item">本场考试：<b>60 分钟 / 100 题</b></p>
+        <div class="settings-item">文字大小 <button class="font-btn" data-size="-1">A-</button> <button class="font-btn" data-size="1">A+</button></div>
+        <p class="sheet-hint">考试进度已实时同步至云端并缓存于本机。更换手机登录同一账号也能继续答题。</p>
+        <button class="outline-btn full" id="exitExam">返回考试首页</button>
       </div>
     </div>
 
-    <div class="overlay hidden" id="confirmOverlay" role="dialog" aria-modal="true" aria-label="确认交卷">
-      <div class="confirm-box"><h3 id="confirmTitle">确认交卷？</h3><p id="confirmDetail"></p><div class="confirm-actions"><button id="cancelSubmit">继续答题</button><button id="confirmSubmit">确认交卷</button></div></div>
+    <div class="overlay hidden" id="confirmOverlay" role="dialog" aria-modal="true" aria-label="确认操作">
+      <div class="confirm-box">
+        <h3 id="confirmTitle">确认交卷？</h3>
+        <p id="confirmDetail"></p>
+        <div class="confirm-actions">
+          <button id="cancelSubmit">继续答题</button>
+          <button id="confirmSubmit">确认交卷</button>
+        </div>
+      </div>
     </div>
 
     <div class="overlay hidden" id="reviewOverlay" role="dialog" aria-modal="true" aria-label="试题解析">
-      <div class="review-sheet"><div class="sheet-head"><strong>试题解析</strong><button data-close="reviewOverlay">×</button></div><div class="review-filter"><button class="filter-selected" data-filter="all">全部试题</button><button data-filter="wrong">错题/未答</button><button data-filter="marked">标记题</button></div><div id="reviewContent" class="review-content"></div></div>
+      <div class="review-sheet">
+        <div class="sheet-head"><strong id="reviewSheetTitle">试题解析</strong><button data-close="reviewOverlay" aria-label="关闭">×</button></div>
+        <div class="review-filter">
+          <button class="filter-selected" data-filter="all">全部试题</button>
+          <button data-filter="wrong">错题/未答</button>
+          <button data-filter="marked">标记题</button>
+        </div>
+        <div id="reviewContent" class="review-content"></div>
+      </div>
     </div>
-    <div class="exam-watermark hidden" id="examWatermark" aria-hidden="true"><span></span><span></span><span></span></div>
+
+    <!-- 管理员重置学员密码弹窗 -->
+    <div class="overlay hidden" id="adminResetOverlay" role="dialog" aria-modal="true" aria-label="重置学员密码">
+      <div class="confirm-box admin-reset-box">
+        <h3>重置学员密码</h3>
+        <p id="adminResetTargetDesc">为学员设置新的临时密码</p>
+        <input type="text" class="field" id="adminResetPasswordInput" maxlength="72" placeholder="输入新密码（至少 6 位）" autocomplete="off" />
+        <div class="confirm-actions" style="margin-top:16px">
+          <button type="button" id="cancelAdminReset">取消</button>
+          <button type="button" id="confirmAdminReset" class="confirm-primary">确认重置</button>
+        </div>
+      </div>
+    </div>
+
     <div class="toast hidden" id="toast" role="status"></div>
   </div>
+
+  <script src="vendor/supabase-2.49.4.min.js"></script>
+  <script src="cloud-config.js?v=20261229-cloud5"></script>
+  <script src="cloud-service.js?v=20261229-cloud5"></script>
   <script src="questions.js"></script>
-  <script src="app.js?v=20261221-watermark"></script>
+  <script src="app.js?v=20261229-cloud5"></script>
 </body>
 </html>

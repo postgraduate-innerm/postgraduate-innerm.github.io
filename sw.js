@@ -1,39 +1,63 @@
-/* PWA offline cache. No analytics or background user-data sync. */
+/* PWA offline cache. Supabase cross-origin requests always go directly to network. */
 const CACHE_PREFIX = 'tcm-department-exam-';
-const CACHE_NAME = CACHE_PREFIX + 'v2026-12-21-watermark';
+const CACHE_NAME = CACHE_PREFIX + 'v2026-12-29-supabase-cloud5';
 const BASE = self.registration.scope;
 const APP_FILES = [
-  './','./index.html','./style.css?v=20261221-watermark','./app.js?v=20261221-watermark','./questions.js','./manifest.webmanifest',
-  './assets/icon-180.png','./assets/icon-192.png','./assets/icon-512.png',
+  './',
+  './index.html',
+  './style.css?v=20261229-cloud5',
+  './vendor/supabase-2.49.4.min.js',
+  './cloud-config.js?v=20261229-cloud5',
+  './cloud-service.js?v=20261229-cloud5',
+  './app.js?v=20261229-cloud5',
+  './questions.js',
+  './manifest.webmanifest',
+  './assets/icon-180.png',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
   './assets/icon-maskable-512.png',
-  './assets/submit.png','./assets/refresh.png','./assets/card.png',
-  './assets/mark.png','./assets/home.png','./assets/ai.png',
-  './assets/online.png','./assets/exam.png','./assets/teach.png','./assets/mine.png'
+  './assets/submit.png',
+  './assets/refresh.png',
+  './assets/card.png',
+  './assets/mark.png',
+  './assets/home.png',
+  './assets/ai.png',
+  './assets/online.png',
+  './assets/exam.png',
+  './assets/teach.png',
+  './assets/mine.png'
 ];
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME)
-    .then(cache => cache.addAll(APP_FILES.map(file => new URL(file, BASE).href)))
-    .then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', event => {
+
+self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys
-      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-      .map(key => caches.delete(key))))
-      .then(() => self.clients.claim())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_FILES.map((file) => new URL(file, BASE).href)))
+      .then(() => self.skipWaiting())
   );
 });
-self.addEventListener('fetch', event => {
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(
+      keys
+        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+        .map((key) => caches.delete(key))
+    )).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(new URL(BASE).pathname)) return;
+
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).then(response => {
+      fetch(request).then((response) => {
         if (response.ok) {
-          const copy=response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(()=>{});
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }
         return response;
       }).catch(async () => {
@@ -43,11 +67,12 @@ self.addEventListener('fetch', event => {
     );
     return;
   }
+
   event.respondWith(
-    caches.match(request).then(cached => cached || fetch(request).then(response => {
+    caches.match(request).then((cached) => cached || fetch(request).then((response) => {
       if (response.ok) {
         const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(()=>{});
+        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
       }
       return response;
     }))
