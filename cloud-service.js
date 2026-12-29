@@ -1,5 +1,5 @@
 /*
- * 云端数据与认证服务层（基于 Supabase Auth + PostgREST + Edge Functions）
+ * 云端数据与认证服务层（基于 Supabase Auth + PostgREST + Storage + Edge Functions）
  */
 (function (global) {
   'use strict';
@@ -159,7 +159,7 @@
     const client = ensureClient();
     const { data, error } = await client
       .from('profiles')
-      .select('id, login_id, full_name, phone, student_no, default_department, default_version, role, is_active, login_count, last_login_at, created_at')
+      .select('id, login_id, full_name, phone, student_no, default_department, default_version, role, is_active, membership_status, membership_activated_at, membership_note, exam_credits, login_count, last_login_at, created_at')
       .eq('id', userId)
       .single();
 
@@ -182,7 +182,7 @@
       .from('profiles')
       .update(safePatch)
       .eq('id', userId)
-      .select('id, login_id, full_name, phone, student_no, default_department, default_version, role, is_active, login_count, last_login_at, created_at')
+      .select('id, login_id, full_name, phone, student_no, default_department, default_version, role, is_active, membership_status, membership_activated_at, membership_note, exam_credits, login_count, last_login_at, created_at')
       .single();
 
     if (error) throw new Error('保存资料失败：' + error.message);
@@ -218,6 +218,171 @@
     if (error) throw new Error('读取登录记录失败：' + error.message);
     return data || [];
   }
+
+  /* ===================== MEMBERSHIP & PAYMENTS ===================== */
+
+  async function fetchMyAccessStatus() {
+    const client = ensureClient();
+    const { data, error } = await client.rpc('get_my_access_status');
+    if (error) throw new Error('读取开通状态失败：' + error.message);
+    return data;
+  }
+
+  async function fetchMyPaymentOrders(userId) {
+    const client = ensureClient();
+    const { data, error } = await client
+      .from('payment_orders')
+      .select('id, plan_type, quantity, amount_yuan, payer_name, trade_no, payer_note, proof_path, status, admin_note, reviewed_at, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (error) throw new Error('读取付款申请记录失败：' + error.message);
+    return data || [];
+  }
+
+  async function uploadPaymentProof(userId, file) {
+    const client = ensureClient();
+    if (!file) return '';
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error('付款截图不能超过 5 MB');
+    }
+    const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      throw new Error('仅支持 PNG / JPG / WebP 格式的截图');
+    }
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const filePath = `${userId}/proof_${Date.now()}.${ext}`;
+    const { error } = await client.storage.from('payment-proofs').upload(filePath, file, {
+      contentType: file.type,
+      upsert: false
+    });
+    if (error) throw new Error('上传付款截图失败：' + error.message);
+    return filePath;
+  }
+
+  async function submitPaymentOrder({ userId, loginId, payerName, planType, quantity, amountYuan, tradeNo, payerNote, proofFile }) {
+    const client = ensureClient();
+    let proofPath = '';
+    if (proofFile) {
+      proofPath = await uploadPaymentProof(userId, proofFile);
+    }
+
+    const safePlan = planType === 'single_pass' ? 'single_pass' : 'permanent';
+    const safeQty = safePlan === 'single_pass' ? Math.max(1, Math.min(99, Number(quantity || 1))) : 1;
+
+    const { data, error } = await client
+      .from('payment_orders')
+      .insert({
+        user_id: userId,
+        login_id: loginId,
+        payer_name: String(payerName || '').trim(),
+        plan_type: safePlan,
+        quantity: safeQty,
+        amount_yuan: Number(amountYuan || 0),
+        payment_method: 'alipay',
+        trade_no: String(tradeNo || '').trim().slice(0, 80),
+        payer_note: String(payerNote || '').trim().slice(0, 200),
+        proof_path: proofPath,
+        status: 'pending'
+      })
+      .select('id, plan_type, quantity, status, created_at')
+      .single();
+
+    if (error) {
+      if (String(error.message || '').includes('payment_orders_one_pending_per_user_uidx') || error.code === '23505') {
+        throw new Error('您已有一条待审核的付款申请，请勿重复提交');
+      }
+      throw new Error('提交付款申请失败：' + error.message);
+    }
+    return data;
+  }
+
+  async function getPaymentProofSignedUrl(proofPath) {
+    const client = ensureClient();
+    if (!proofPath) throw new Error('该申请未上传付款截图');
+    const { data, error } = await client.storage.from('payment-proofs').createSignedUrl(proofPath, 300);
+    if (error || !data || !data.signedUrl) {
+      throw new Error('获取付款截图失败：' + (error ? error.message : '链接生成失败'));
+    }
+    return data.signedUrl;
+  }
+
+  async function adminReviewPaymentOrder(orderId, decision, adminNote) {
+    const client = ensureClient();
+    const { data, error } = await client.rpc('admin_review_payment_order', {
+      p_order_id: Number(orderId),
+      p_decision: decision,
+      p_admin_note: String(adminNote || '').trim()
+    });
+    if (error) throw new Error('审核操作失败：' + error.message);
+    return data;
+  }
+
+  async function adminSetMembership(userId, active, note) {
+    const client = ensureClient();
+    const { data, error } = await client.rpc('admin_set_membership', {
+      p_user_id: userId,
+      p_active: Boolean(active),
+      p_note: String(note || '').trim()
+    });
+    if (error) throw new Error('更新会员状态失败：' + error.message);
+    return data;
+  }
+
+  async function adminAddExamCredits(userId, delta) {
+    const client = ensureClient();
+    const { data, error } = await client.rpc('admin_add_exam_credits', {
+      p_user_id: userId,
+      p_delta: Number(delta || 1)
+    });
+    if (error) throw new Error('增加次卡次数失败：' + error.message);
+    return data;
+  }
+
+  async function adminUploadAlipayQr(file) {
+    const client = ensureClient();
+    if (!file) throw new Error('请选择二维码图片');
+    if (file.size > 5 * 1024 * 1024) throw new Error('二维码图片不能超过 5 MB');
+    const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowed.includes(file.type)) throw new Error('仅支持 PNG / JPG / WebP 格式图片');
+
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `alipay-qr-${Date.now()}.${ext}`;
+    const { error } = await client.storage.from('site-assets').upload(path, file, {
+      contentType: file.type,
+      upsert: true
+    });
+    if (error) throw new Error('上传收款码失败：' + error.message);
+
+    const { data } = client.storage.from('site-assets').getPublicUrl(path);
+    return data.publicUrl;
+  }
+
+  async function adminUpdateAppSettings(userId, patch) {
+    const client = ensureClient();
+    const payload = {
+      paywall_enabled: Boolean(patch.paywall_enabled),
+      free_trial_limit: Math.max(0, Math.min(100, Number(patch.free_trial_limit ?? 1))),
+      price_yuan: Math.max(0, Number(patch.price_yuan ?? 19.9)),
+      single_pass_price_yuan: Math.max(0, Number(patch.single_pass_price_yuan ?? 5)),
+      plan_title: String(patch.plan_title || '永久完整版会员').trim(),
+      plan_subtitle: String(patch.plan_subtitle || '').trim(),
+      payment_instructions: String(patch.payment_instructions || '').trim(),
+      contact_note: String(patch.contact_note || '').trim(),
+      alipay_qr_url: String(patch.alipay_qr_url || '').trim(),
+      updated_by: userId
+    };
+    const { data, error } = await client
+      .from('app_settings')
+      .update(payload)
+      .eq('id', 1)
+      .select('*')
+      .single();
+    if (error) throw new Error('保存收费设置失败：' + error.message);
+    return data;
+  }
+
+  /* ===================== EXAM & WRONG QUESTIONS ===================== */
 
   async function loadActiveCloudExam(userId) {
     const client = ensureClient();
@@ -273,7 +438,14 @@
       .select('id, client_exam_key')
       .single();
 
-    if (error) throw new Error('创建云端考卷失败：' + error.message);
+    if (error) {
+      if (error.code === '42501') {
+        const paywallErr = new Error('PAYWALL_REQUIRED');
+        paywallErr.code = 'PAYWALL_REQUIRED';
+        throw paywallErr;
+      }
+      throw new Error('创建云端考卷失败：' + error.message);
+    }
     return data;
   }
 
@@ -302,7 +474,6 @@
     let sessionId = exam.cloudSessionId || null;
 
     if (!sessionId) {
-      // Idempotency lookup by client_exam_key to avoid duplicate migration rows
       const { data: existing } = await client
         .from('exam_sessions')
         .select('id, status')
@@ -355,7 +526,6 @@
       sessionId = insData.id;
     }
 
-    // Batch upsert all 100 answers into public.exam_answers
     const markSet = new Set(exam.marks || []);
     const answerRows = (exam.questions || []).map((q, idx) => {
       const selected = (exam.answers && exam.answers[idx]) ? exam.answers[idx] : [];
@@ -387,7 +557,6 @@
       if (ansErr) throw new Error('保存答题明细失败：' + ansErr.message);
     }
 
-    // Record actually-answered incorrect questions into persistent wrong_questions notebook
     const wrongItems = answerRows
       .filter((r) => r.is_answered && !r.is_correct)
       .map((r) => ({
@@ -534,6 +703,15 @@
     updatePassword,
     recordLoginLog,
     fetchMyLoginLogs,
+    fetchMyAccessStatus,
+    fetchMyPaymentOrders,
+    submitPaymentOrder,
+    getPaymentProofSignedUrl,
+    adminReviewPaymentOrder,
+    adminSetMembership,
+    adminAddExamCredits,
+    adminUploadAlipayQr,
+    adminUpdateAppSettings,
     loadActiveCloudExam,
     abandonOtherActiveExams,
     createCloudExam,

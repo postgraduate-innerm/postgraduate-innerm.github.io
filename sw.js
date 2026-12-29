@@ -1,17 +1,18 @@
 /* PWA offline cache. Supabase cross-origin requests always go directly to network. */
 const CACHE_PREFIX = 'tcm-department-exam-';
-const CACHE_NAME = CACHE_PREFIX + 'v2026-12-29-supabase-cloud5';
+const CACHE_NAME = CACHE_PREFIX + 'v2026-12-29-supabase-paywall2';
 const BASE = self.registration.scope;
 const APP_FILES = [
   './',
   './index.html',
-  './style.css?v=20261229-cloud5',
+  './style.css?v=20261229-paywall2',
   './vendor/supabase-2.49.4.min.js',
-  './cloud-config.js?v=20261229-cloud5',
-  './cloud-service.js?v=20261229-cloud5',
-  './app.js?v=20261229-cloud5',
+  './cloud-config.js?v=20261229-paywall2',
+  './cloud-service.js?v=20261229-paywall2',
+  './app.js?v=20261229-paywall2',
   './questions.js',
   './manifest.webmanifest',
+  './assets/alipay-qr.png',
   './assets/icon-180.png',
   './assets/icon-192.png',
   './assets/icon-512.png',

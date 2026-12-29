@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icon-180.png" sizes="180x180" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="style.css?v=20261229-cloud5" />
+  <link rel="stylesheet" href="style.css?v=20261229-paywall2" />
   <title>中西医结合出科考核</title>
 </head>
 <body>
@@ -98,10 +98,20 @@
           <div class="user-name-row">
             <strong id="bannerUserName">加载中...</strong>
             <span class="role-badge hidden" id="bannerRoleBadge">管理员</span>
+            <span class="member-badge hidden" id="bannerMemberBadge">免费体验</span>
           </div>
           <small id="bannerUserSub">账号同步已就绪</small>
         </div>
         <button type="button" class="mini-ghost-btn" id="quickLogoutBtn">退出</button>
+      </div>
+
+      <!-- 会员开通 / 免费体验提示条 -->
+      <div class="membership-strip hidden" id="membershipStrip">
+        <div class="membership-strip-body">
+          <strong id="membershipStripTitle">免费体验额度：剩余 1 场模拟考</strong>
+          <p id="membershipStripDesc">体验后扫码买断即可永久解锁全部 27 个科室无限次模拟考与云端错题本。</p>
+        </div>
+        <button type="button" class="mini-primary-btn" id="membershipStripBtn">立即开通</button>
       </div>
 
       <!-- 本地旧记录一键迁移提示条 -->
@@ -330,28 +340,45 @@
 
         <!-- 个人中心 - 错题本 -->
         <div id="profileTabWrong" class="tab-panel hidden">
-          <div class="filter-bar">
-            <select class="filter-select" id="wrongDeptFilter">
-              <option value="">全部科室</option>
-            </select>
-            <select class="filter-select" id="wrongTypeFilter">
-              <option value="">全部题型</option>
-              <option value="A1">A1 单选</option>
-              <option value="A2">A2 单选</option>
-              <option value="X">X 多选</option>
-            </select>
-            <select class="filter-select" id="wrongStatusFilter">
-              <option value="unmastered">待攻克</option>
-              <option value="all">全部错题</option>
-              <option value="mastered">已掌握</option>
-            </select>
+          <div id="wrongLockedBox" class="paywall-lock-card hidden">
+            <div class="lock-icon" aria-hidden="true">🔒</div>
+            <h3>开通永久完整版解锁云端错题本</h3>
+            <p id="wrongLockedDesc">系统已为您自动归档错题，开通后可随时按科室筛选、在线重新作答与标记掌握状态。</p>
+            <button type="button" class="primary-btn" id="wrongUnlockBtn">支付宝扫码开通永久会员 →</button>
           </div>
-          <div class="wrong-summary-line" id="wrongSummaryLine"></div>
-          <div id="wrongList" class="card-list"></div>
+          <div id="wrongUnlockedWrap">
+            <div class="filter-bar">
+              <select class="filter-select" id="wrongDeptFilter">
+                <option value="">全部科室</option>
+              </select>
+              <select class="filter-select" id="wrongTypeFilter">
+                <option value="">全部题型</option>
+                <option value="A1">A1 单选</option>
+                <option value="A2">A2 单选</option>
+                <option value="X">X 多选</option>
+              </select>
+              <select class="filter-select" id="wrongStatusFilter">
+                <option value="unmastered">待攻克</option>
+                <option value="all">全部错题</option>
+                <option value="mastered">已掌握</option>
+              </select>
+            </div>
+            <div class="wrong-summary-line" id="wrongSummaryLine"></div>
+            <div id="wrongList" class="card-list"></div>
+          </div>
         </div>
 
         <!-- 个人中心 - 个人资料与密码 -->
         <div id="profileTabAccount" class="tab-panel hidden">
+          <div class="section-card member-status-card" id="profileMembershipCard">
+            <div class="section-title-row">
+              <h3>会员与开通状态</h3>
+              <button type="button" class="mini-primary-btn" id="profOpenPaywallBtn">开通 / 申请记录</button>
+            </div>
+            <div class="member-status-line" id="profMemberStatusText">加载中...</div>
+            <p class="member-status-sub" id="profMemberSubText"></p>
+          </div>
+
           <div class="section-card">
             <h3>基本资料</h3>
             <form id="profileEditForm" novalidate>
@@ -402,7 +429,7 @@
       <header class="panel-head admin-head">
         <div>
           <strong>管理员后台</strong>
-          <small>用户名单 · 登录记录 · 全站学习统计</small>
+          <small>付费审核 · 收费设置 · 用户名单 · 学习统计</small>
         </div>
         <button type="button" class="mini-primary-btn" id="adminRefreshBtn">刷新数据</button>
       </header>
@@ -410,22 +437,96 @@
       <div class="panel-body">
         <div class="kpi-grid admin-kpi" id="adminKpiGrid">
           <div class="kpi-card"><b id="admTotalUsers">0</b><span>注册用户</span></div>
-          <div class="kpi-card"><b id="admActive7d">0</b><span>7日活跃</span></div>
-          <div class="kpi-card"><b id="admTotalLogins">0</b><span>累计登录</span></div>
+          <div class="kpi-card"><b id="admPaidUsers">0</b><span>已开通会员</span></div>
+          <div class="kpi-card"><b id="admPendingOrders">0</b><span>待审核订单</span></div>
           <div class="kpi-card"><b id="admSubmittedExams">0</b><span>累计交卷</span></div>
           <div class="kpi-card"><b id="admAvgScore">--</b><span>全站平均分</span></div>
           <div class="kpi-card"><b id="admPassRate">--</b><span>及格率(≥60)</span></div>
         </div>
 
         <div class="seg-tabs" role="tablist">
-          <button type="button" class="seg-tab active" data-admin-tab="users">用户名单</button>
+          <button type="button" class="seg-tab active" data-admin-tab="payments">付费审核 <span class="tab-dot-badge hidden" id="admPendingBadge">0</span></button>
+          <button type="button" class="seg-tab" data-admin-tab="paysettings">收费设置</button>
+          <button type="button" class="seg-tab" data-admin-tab="users">用户名单</button>
           <button type="button" class="seg-tab" data-admin-tab="stats">学习统计</button>
           <button type="button" class="seg-tab" data-admin-tab="logins">登录记录</button>
           <button type="button" class="seg-tab" data-admin-tab="security">权限策略</button>
         </div>
 
+        <!-- 管理员 - 付费审核 -->
+        <div id="adminTabPayments" class="tab-panel">
+          <div class="review-filter order-filter-bar">
+            <button type="button" class="filter-selected" data-order-filter="pending">待审核</button>
+            <button type="button" data-order-filter="all">全部申请</button>
+            <button type="button" data-order-filter="approved">已通过</button>
+            <button type="button" data-order-filter="rejected">已驳回</button>
+          </div>
+          <div id="adminOrdersList" class="card-list"></div>
+        </div>
+
+        <!-- 管理员 - 收费与收款码设置 -->
+        <div id="adminTabPaysettings" class="tab-panel hidden">
+          <div class="section-card">
+            <h3>付费拦截与套餐配置</h3>
+            <form id="adminPaySettingsForm" novalidate>
+              <label class="switch-row">
+                <div>
+                  <strong>开启付费开通限制</strong>
+                  <small>开启后，普通学员免费体验指定场次后需扫码付费并经审核开通永久版；管理员始终免付费。</small>
+                </div>
+                <input type="checkbox" id="cfgPaywallEnabled" />
+              </label>
+
+              <div class="three-col-grid">
+                <div>
+                  <label class="field-label" for="cfgPriceYuan">永久买断价（元）</label>
+                  <input class="field" type="number" step="0.01" min="0" id="cfgPriceYuan" required />
+                </div>
+                <div>
+                  <label class="field-label" for="cfgSinglePassPrice">单次次卡价（元）</label>
+                  <input class="field" type="number" step="0.01" min="0" id="cfgSinglePassPrice" required />
+                </div>
+                <div>
+                  <label class="field-label" for="cfgFreeTrialLimit">免费体验场次</label>
+                  <input class="field" type="number" step="1" min="0" max="100" id="cfgFreeTrialLimit" required />
+                </div>
+              </div>
+
+              <label class="field-label" for="cfgPlanTitle">套餐名称</label>
+              <input class="field" type="text" id="cfgPlanTitle" maxlength="40" required />
+
+              <label class="field-label" for="cfgPlanSubtitle">权益副标题</label>
+              <input class="field" type="text" id="cfgPlanSubtitle" maxlength="120" />
+
+              <label class="field-label" for="cfgPaymentInstructions">付款流程说明</label>
+              <textarea class="field field-textarea" id="cfgPaymentInstructions" rows="4" maxlength="500"></textarea>
+
+              <label class="field-label" for="cfgContactNote">客服 / 联系提示（选填，例如微信号或加急联系说明）</label>
+              <input class="field" type="text" id="cfgContactNote" maxlength="120" placeholder="选填，如：付款后长时间未审核可联系微信 xxx" />
+
+              <div class="qr-admin-box">
+                <div class="qr-admin-head">
+                  <strong>支付宝收款二维码（已隐藏图片中姓名）</strong>
+                  <small>支持随时直接上传新图替换，无需修改网页代码</small>
+                </div>
+                <div class="qr-admin-body">
+                  <img id="cfgQrPreview" class="qr-preview-thumb" src="assets/alipay-qr.png" alt="支付宝收款码预览" />
+                  <div class="qr-admin-actions">
+                    <input type="file" id="cfgQrFileInput" accept="image/png,image/jpeg,image/webp" class="hidden" />
+                    <button type="button" class="mini-ghost-btn" id="cfgQrUploadBtn">上传 / 更换收款码图片</button>
+                    <button type="button" class="mini-ghost-btn" id="cfgQrResetBtn">恢复默认去姓名收款码</button>
+                    <small id="cfgQrUrlHint" style="color:#6b7a90;font-size:11px;word-break:break-all"></small>
+                  </div>
+                </div>
+              </div>
+
+              <button type="submit" class="primary-btn form-btn" id="cfgSaveBtn">保存收费设置</button>
+            </form>
+          </div>
+        </div>
+
         <!-- 管理员 - 用户名单 -->
-        <div id="adminTabUsers" class="tab-panel">
+        <div id="adminTabUsers" class="tab-panel hidden">
           <div class="admin-toolbar">
             <input type="search" class="field search-field" id="adminUserSearch" placeholder="搜索姓名、手机号、学号或科室..." />
             <button type="button" class="mini-ghost-btn" id="exportUsersCsvBtn">导出名单 CSV</button>
@@ -559,13 +660,121 @@
       </div>
     </div>
 
+    <!-- 支付宝扫码开通会员弹窗 -->
+    <div class="overlay hidden" id="paywallOverlay" role="dialog" aria-modal="true" aria-label="开通永久会员">
+      <div class="sheet paywall-sheet">
+        <div class="sheet-head">
+          <strong id="paywallSheetTitle">开通永久完整版</strong>
+          <button data-close="paywallOverlay" aria-label="关闭">×</button>
+        </div>
+        <div class="paywall-body">
+          <div class="plan-picker-grid" id="planPickerGrid" role="radiogroup" aria-label="选择开通套餐">
+            <button type="button" class="plan-option-card active" data-pay-plan="permanent">
+              <span class="plan-rec-tag">推荐 · 最划算</span>
+              <strong id="planCardPermTitle">永久完整版会员</strong>
+              <div class="plan-card-price"><small>¥</small><b id="planCardPermPrice">19.90</b><span>/ 永久</span></div>
+              <p>27 科室无限次模拟考 + 云端错题本重练</p>
+            </button>
+            <button type="button" class="plan-option-card" data-pay-plan="single_pass">
+              <span class="plan-rec-tag secondary">按次购买</span>
+              <strong id="planCardSingleTitle">单次模拟考次卡</strong>
+              <div class="plan-card-price"><small>¥</small><b id="planCardSinglePrice">5.00</b><span>/ 次</span></div>
+              <p>每张可考 1 场（可多张叠加，不含错题本）</p>
+            </button>
+          </div>
+
+          <div class="qty-stepper-row hidden" id="singlePassQtyRow">
+            <div>
+              <strong>购买次卡数量</strong>
+              <small id="singlePassQtyHint">每张可增加 1 场完整模拟考额度</small>
+            </div>
+            <div class="qty-stepper">
+              <button type="button" id="payQtyMinus" aria-label="减少次数">－</button>
+              <span id="payQtyVal">1</span>
+              <button type="button" id="payQtyPlus" aria-label="增加次数">＋</button>
+            </div>
+          </div>
+
+          <div class="paywall-hero">
+            <div class="paywall-plan-row">
+              <strong id="paywallPlanTitle">永久完整版会员</strong>
+              <span class="paywall-forever-pill" id="paywallPlanBadge">一次买断 · 永久有效</span>
+            </div>
+            <div class="paywall-price-line"><small>¥</small><b id="paywallPrice">19.90</b></div>
+            <p class="paywall-sub" id="paywallPlanSubtitle">解锁全部 27 个科室无限次模拟考与云端错题本</p>
+          </div>
+
+          <div id="payOrderStatusBox" class="pay-order-status hidden"></div>
+
+          <div class="paywall-qr-card" id="paywallQrSection">
+            <div class="paywall-qr-wrap">
+              <img id="paywallQrImg" src="assets/alipay-qr.png" alt="支付宝收款二维码" />
+            </div>
+            <p class="paywall-qr-tip">手机端可长按保存图片，再打开支付宝「扫一扫 → 相册」完成付款</p>
+            <div class="paywall-instructions" id="paywallInstructions"></div>
+            <p class="paywall-contact hidden" id="paywallContactNote"></p>
+          </div>
+
+          <form id="payOrderForm" class="pay-order-form" novalidate>
+            <h4>提交付款审核申请</h4>
+            <label class="field-label" for="payPayerName">付款人姓名 / 支付宝备注</label>
+            <input class="field" type="text" id="payPayerName" maxlength="40" placeholder="填写便于核对的姓名或昵称" required />
+
+            <label class="field-label" for="payTradeNo">支付宝交易单号后 6 位或转账备注</label>
+            <input class="field" type="text" id="payTradeNo" maxlength="80" placeholder="如：账单后 6 位数字或您备注的手机号" />
+
+            <label class="field-label" for="payPayerNote">补充说明（选填）</label>
+            <input class="field" type="text" id="payPayerNote" maxlength="200" placeholder="选填，如付款时间或其他说明" />
+
+            <label class="field-label" for="payProofFile">上传付款截图（选填，上传截图审核更快）</label>
+            <div class="proof-upload-row">
+              <input type="file" id="payProofFile" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <button type="button" class="mini-ghost-btn" id="payProofPickBtn">选择付款截图</button>
+              <span id="payProofFileName" class="proof-file-name">未选择图片（可选）</span>
+            </div>
+            <div id="payProofPreviewWrap" class="proof-preview-wrap hidden">
+              <img id="payProofPreviewImg" alt="付款截图预览" />
+              <button type="button" class="mini-danger-btn" id="payProofClearBtn">移除截图</button>
+            </div>
+
+            <p class="form-error hidden" id="payOrderError"></p>
+            <button type="submit" class="primary-btn form-btn" id="payOrderSubmitBtn">我已完成付款，提交开通申请</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- 付款截图大图预览弹窗 -->
+    <div class="overlay hidden" id="proofPreviewOverlay" role="dialog" aria-modal="true" aria-label="付款凭证预览">
+      <div class="confirm-box proof-modal-box">
+        <div class="sheet-head" style="padding:0 0 10px;height:auto;min-height:0;margin-bottom:12px">
+          <strong id="proofPreviewTitle" style="font-size:16px">付款凭证截图</strong>
+          <button data-close="proofPreviewOverlay" aria-label="关闭">×</button>
+        </div>
+        <img id="proofPreviewImg" class="proof-modal-img" alt="付款截图" />
+      </div>
+    </div>
+
+    <!-- 管理员驳回付款申请弹窗 -->
+    <div class="overlay hidden" id="adminRejectOverlay" role="dialog" aria-modal="true" aria-label="驳回付款申请">
+      <div class="confirm-box admin-reset-box">
+        <h3>驳回付款申请</h3>
+        <p id="adminRejectTargetDesc">请填写驳回原因，学员可在页面看到并重新提交</p>
+        <input type="text" class="field" id="adminRejectReasonInput" maxlength="150" placeholder="如：暂未核对到账，请核实交易号或重传截图" />
+        <div class="confirm-actions" style="margin-top:16px">
+          <button type="button" id="cancelAdminReject">取消</button>
+          <button type="button" id="confirmAdminReject">确认驳回</button>
+        </div>
+      </div>
+    </div>
+
     <div class="toast hidden" id="toast" role="status"></div>
   </div>
 
   <script src="vendor/supabase-2.49.4.min.js"></script>
-  <script src="cloud-config.js?v=20261229-cloud5"></script>
-  <script src="cloud-service.js?v=20261229-cloud5"></script>
+  <script src="cloud-config.js?v=20261229-paywall2"></script>
+  <script src="cloud-service.js?v=20261229-paywall2"></script>
   <script src="questions.js"></script>
-  <script src="app.js?v=20261229-cloud5"></script>
+  <script src="app.js?v=20261229-paywall2"></script>
 </body>
 </html>

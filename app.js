@@ -29,13 +29,22 @@
   let reviewSource = null; // { title, items: [{index, type, text, options, user, correct, marked, explanation}] }
   let deferredInstallPrompt = null;
 
-  // Profile & Admin cached datasets
+  // Profile, Membership & Admin cached datasets
+  let accessStatus = null;
+  let myPaymentOrders = [];
+  let selectedPayPlan = 'permanent';
+  let selectedPayQty = 1;
+  let selectedProofFile = null;
+  let selectedProofPreviewUrl = '';
   let myHistory = [];
   let myWrongQuestions = [];
   let myLoginLogs = [];
   let wrongPracticeState = {}; // id -> { mode: 'idle'|'practice'|'checked'|'explain', selected: [] }
   let adminSummary = null;
+  let adminOrderFilter = 'pending';
   let adminResetTarget = null;
+  let adminRejectTarget = null;
+  let adminQrUrlDraft = 'assets/alipay-qr.png';
 
   const store = {
     get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; } },
@@ -450,6 +459,7 @@
     $('bannerUserSub').textContent = `账号：${currentProfile.login_id}${currentProfile.default_department ? ' · ' + currentProfile.default_department : ''}`;
     $('bannerRoleBadge').classList.toggle('hidden', !isAdmin);
     $('adminNavTab').classList.toggle('hidden', !isAdmin);
+    renderMembershipUI();
 
     // Pre-fill exam setup form from profile (or local prefs fallback)
     const prefs = store.get(PREFS) || {};
@@ -462,8 +472,271 @@
     syncDepartmentQuickSelect();
   }
 
+  function renderMembershipUI() {
+    if (!currentProfile) return;
+    const isAdmin = currentProfile.role === 'admin';
+    const isPaid = currentProfile.membership_status === 'active';
+    const paywallOn = Boolean(accessStatus && accessStatus.paywall_enabled);
+    const pendingOrder = myPaymentOrders.find((o) => o.status === 'pending');
+    const latestOrder = myPaymentOrders[0] || null;
+
+    const badge = $('bannerMemberBadge');
+    const remTotal = accessStatus ? Number(accessStatus.remaining_exams ?? accessStatus.remaining_free_exams ?? 0) : 1;
+    const credits = accessStatus ? Number(accessStatus.exam_credits || 0) : 0;
+    if (isAdmin) {
+      badge.classList.add('hidden');
+    } else if (isPaid) {
+      badge.textContent = '永久会员';
+      badge.className = 'member-badge paid';
+    } else if (paywallOn) {
+      if (pendingOrder) {
+        badge.textContent = '开通审核中';
+        badge.className = 'member-badge pending';
+      } else if (credits > 0 && remTotal > 0) {
+        badge.textContent = `次卡剩余 ${remTotal} 次`;
+        badge.className = 'member-badge free';
+      } else {
+        badge.textContent = remTotal > 0 ? `免费体验 (${remTotal}场)` : '额度已用完';
+        badge.className = 'member-badge free';
+      }
+    } else {
+      badge.classList.add('hidden');
+    }
+
+    const strip = $('membershipStrip');
+    if (!paywallOn || isAdmin || isPaid) {
+      strip.classList.add('hidden');
+    } else {
+      const price = accessStatus && accessStatus.settings ? Number(accessStatus.settings.price_yuan ?? 19.9).toFixed(2) : '19.90';
+      const singlePrice = accessStatus && accessStatus.settings ? Number(accessStatus.settings.single_pass_price_yuan ?? 5).toFixed(2) : '5.00';
+      strip.classList.remove('hidden', 'is-pending', 'is-locked');
+      if (pendingOrder) {
+        strip.classList.add('is-pending');
+        const planText = pendingOrder.plan_type === 'single_pass' ? `次卡 × ${pendingOrder.quantity || 1} 次` : '永久完整版';
+        $('membershipStripTitle').textContent = `${planText}申请审核中`;
+        $('membershipStripDesc').textContent = `提交时间 ${formatShortDate(pendingOrder.created_at)} · 管理员核对到账后立即生效。`;
+        $('membershipStripBtn').textContent = '查看进度';
+      } else if (latestOrder && latestOrder.status === 'rejected') {
+        strip.classList.add('is-locked');
+        $('membershipStripTitle').textContent = '上次付款申请未通过，可核对后重新提交';
+        $('membershipStripDesc').textContent = latestOrder.admin_note ? `原因：${latestOrder.admin_note}` : '请核对付款信息后重新提交申请。';
+        $('membershipStripBtn').textContent = '重新申请';
+      } else if (remTotal > 0) {
+        $('membershipStripTitle').textContent = credits > 0
+          ? `当前剩余可用模拟考：${remTotal} 次`
+          : `免费体验额度：剩余 ${remTotal} 场完整模拟考`;
+        $('membershipStripDesc').textContent = `次卡 ¥${singlePrice}/次 · 永久完整版 ¥${price}（无限次考试 + 云端错题本）。`;
+        $('membershipStripBtn').textContent = '开通 / 购卡';
+      } else {
+        strip.classList.add('is-locked');
+        $('membershipStripTitle').textContent = '可用模拟考次数已用完';
+        $('membershipStripDesc').textContent = `可选单次次卡 ¥${singlePrice}/次，或 ¥${price} 买断永久完整版（含错题本）。`;
+        $('membershipStripBtn').textContent = '扫码开通';
+      }
+    }
+
+    // Personal center membership card
+    const statusEl = $('profMemberStatusText');
+    const subEl = $('profMemberSubText');
+    const openBtn = $('profOpenPaywallBtn');
+    if (statusEl && subEl && openBtn) {
+      if (isAdmin) {
+        statusEl.textContent = '管理员账号（全功能免付费）';
+        subEl.textContent = '可在“管理后台”审核学员付款申请并调整收费设置。';
+        openBtn.classList.add('hidden');
+      } else if (isPaid) {
+        statusEl.textContent = '✅ 已开通永久完整版会员';
+        subEl.textContent = currentProfile.membership_activated_at
+          ? `开通时间：${formatShortDate(currentProfile.membership_activated_at)} · 永久有效`
+          : '已永久解锁全部 27 科室无限模拟考与云端错题本。';
+        openBtn.textContent = '查看申请记录';
+        openBtn.classList.remove('hidden');
+      } else if (!paywallOn) {
+        statusEl.textContent = '当前全站限时免费开放中';
+        subEl.textContent = '所有模拟考与云端错题本当前均可免费使用。';
+        openBtn.classList.add('hidden');
+      } else if (pendingOrder) {
+        const planText = pendingOrder.plan_type === 'single_pass' ? `次卡 × ${pendingOrder.quantity || 1} 次` : '永久完整版';
+        statusEl.textContent = `⏳ ${planText}申请审核中`;
+        subEl.textContent = `已于 ${formatShortDate(pendingOrder.created_at)} 提交申请，管理员核对后立即生效。`;
+        openBtn.textContent = '查看进度';
+        openBtn.classList.remove('hidden');
+      } else {
+        statusEl.textContent = remTotal > 0
+          ? (credits > 0 ? `次卡用户（剩余 ${remTotal} 场模拟考）` : `免费体验用户（剩余 ${remTotal} 场模拟考）`)
+          : '可用模拟考次数已用完';
+        subEl.textContent = '单次次卡 ¥5/次；永久完整版 ¥19.90 解锁无限模拟考与云端错题本。';
+        openBtn.textContent = '开通 / 购买次卡';
+        openBtn.classList.remove('hidden');
+      }
+    }
+  }
+
+  async function refreshAccessAndOrders() {
+    if (!currentUser) return;
+    try {
+      const [status, orders, freshProfile] = await Promise.all([
+        CLOUD.fetchMyAccessStatus(),
+        CLOUD.fetchMyPaymentOrders(currentUser.id),
+        CLOUD.fetchProfile(currentUser.id)
+      ]);
+      accessStatus = status;
+      myPaymentOrders = orders;
+      currentProfile = freshProfile;
+      renderMembershipUI();
+    } catch (err) {
+      console.warn('refreshAccessAndOrders:', err.message);
+    }
+  }
+
+  function computeSelectedPayAmount() {
+    const s = (accessStatus && accessStatus.settings) || {};
+    const permPrice = Number(s.price_yuan ?? 19.9);
+    const singlePrice = Number(s.single_pass_price_yuan ?? 5);
+    if (selectedPayPlan === 'single_pass') {
+      return Number((singlePrice * selectedPayQty).toFixed(2));
+    }
+    return Number(permPrice.toFixed(2));
+  }
+
+  function renderPaywallPlanSelection() {
+    const s = (accessStatus && accessStatus.settings) || {};
+    const permPrice = Number(s.price_yuan ?? 19.9).toFixed(2);
+    const singlePrice = Number(s.single_pass_price_yuan ?? 5).toFixed(2);
+    const totalAmt = computeSelectedPayAmount().toFixed(2);
+
+    $('planCardPermTitle').textContent = s.plan_title || '永久完整版会员';
+    $('planCardPermPrice').textContent = permPrice;
+    $('planCardSingleTitle').textContent = s.single_pass_title || '单次模拟考次卡';
+    $('planCardSinglePrice').textContent = singlePrice;
+
+    document.querySelectorAll('[data-pay-plan]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.payPlan === selectedPayPlan);
+    });
+
+    const isSingle = selectedPayPlan === 'single_pass';
+    $('singlePassQtyRow').classList.toggle('hidden', !isSingle);
+    $('payQtyVal').textContent = String(selectedPayQty);
+    $('payQtyMinus').disabled = selectedPayQty <= 1;
+    $('payQtyPlus').disabled = selectedPayQty >= 20;
+    $('singlePassQtyHint').textContent = `每张 ¥${singlePrice}，当前共增加 ${selectedPayQty} 场完整模拟考额度`;
+
+    if (isSingle) {
+      $('paywallPlanTitle').textContent = `${s.single_pass_title || '单次模拟考次卡'} × ${selectedPayQty} 次`;
+      $('paywallPlanBadge').textContent = `按次计费 · ¥${singlePrice}/次`;
+      $('paywallPlanSubtitle').textContent = s.single_pass_subtitle || '每张次卡可增加 1 场完整模拟考机会，审核通过自动叠加到账';
+      $('payOrderSubmitBtn').textContent = `我已付款 ¥${totalAmt}，提交次卡审核申请`;
+    } else {
+      $('paywallPlanTitle').textContent = s.plan_title || '永久完整版会员';
+      $('paywallPlanBadge').textContent = '一次买断 · 永久有效';
+      $('paywallPlanSubtitle').textContent = s.plan_subtitle || '解锁全部 27 个科室无限次模拟考与云端错题本';
+      $('payOrderSubmitBtn').textContent = `我已付款 ¥${totalAmt}，提交永久开通申请`;
+    }
+    $('paywallPrice').textContent = totalAmt;
+  }
+
+  async function openPaywallModal(defaultPlan) {
+    if (!currentUser) { showAuthScreen(); return; }
+    await refreshAccessAndOrders();
+    if (defaultPlan === 'single_pass' || defaultPlan === 'permanent') {
+      selectedPayPlan = defaultPlan;
+    }
+    selectedPayQty = Math.max(1, Math.min(20, selectedPayQty || 1));
+
+    const s = (accessStatus && accessStatus.settings) || {};
+    $('paywallSheetTitle').textContent = '选择开通套餐';
+    $('paywallQrImg').src = s.alipay_qr_url || 'assets/alipay-qr.png';
+    $('paywallInstructions').textContent = s.payment_instructions || '请使用支付宝扫描上方二维码付款，并在下方填写交易号或上传截图提交审核。';
+
+    if (s.contact_note) {
+      $('paywallContactNote').textContent = s.contact_note;
+      $('paywallContactNote').classList.remove('hidden');
+    } else {
+      $('paywallContactNote').classList.add('hidden');
+    }
+
+    if (!$('payPayerName').value && currentProfile) {
+      $('payPayerName').value = currentProfile.full_name || '';
+    }
+    setFormError('payOrderError', '');
+
+    const isPaid = currentProfile && (currentProfile.membership_status === 'active' || currentProfile.role === 'admin');
+    const pendingOrder = myPaymentOrders.find((o) => o.status === 'pending');
+    const latestOrder = myPaymentOrders[0] || null;
+    const statusBox = $('payOrderStatusBox');
+
+    if (isPaid) {
+      statusBox.className = 'pay-order-status approved';
+      statusBox.innerHTML = `<strong>✅ 您已开通永久完整版会员</strong><br/>所有 27 科室无限次模拟考核与云端错题本均已永久解锁。`;
+      $('planPickerGrid').classList.add('hidden');
+      $('singlePassQtyRow').classList.add('hidden');
+      $('paywallQrSection').classList.add('hidden');
+      $('payOrderForm').classList.add('hidden');
+      selectedPayPlan = 'permanent';
+      renderPaywallPlanSelection();
+    } else if (pendingOrder) {
+      const planLabel = pendingOrder.plan_type === 'single_pass'
+        ? `单次模拟考次卡 × ${pendingOrder.quantity || 1} 次`
+        : '永久完整版会员';
+      statusBox.className = 'pay-order-status';
+      statusBox.innerHTML = `<strong>⏳ 您的付款申请正在审核中</strong><br/>
+        套餐：${clean(planLabel)} · 金额：¥${Number(pendingOrder.amount_yuan).toFixed(2)}<br/>
+        提交时间：${formatShortDate(pendingOrder.created_at)}<br/>
+        ${pendingOrder.trade_no ? `交易单号/备注：${clean(pendingOrder.trade_no)}<br/>` : ''}
+        管理员核对到账后将立即为您发放权益。
+        <div class="pay-order-status-actions">
+          <button type="button" class="mini-primary-btn" id="refreshPayStatusBtn">刷新审核状态</button>
+        </div>`;
+      $('planPickerGrid').classList.add('hidden');
+      $('singlePassQtyRow').classList.add('hidden');
+      $('paywallQrSection').classList.add('hidden');
+      $('payOrderForm').classList.add('hidden');
+      selectedPayPlan = pendingOrder.plan_type === 'single_pass' ? 'single_pass' : 'permanent';
+      selectedPayQty = pendingOrder.quantity || 1;
+      renderPaywallPlanSelection();
+      $('singlePassQtyRow').classList.add('hidden');
+      const refBtn = $('refreshPayStatusBtn');
+      if (refBtn) {
+        refBtn.addEventListener('click', async () => {
+          refBtn.disabled = true;
+          refBtn.textContent = '刷新中...';
+          await openPaywallModal();
+          showToast('状态已刷新');
+        });
+      }
+    } else {
+      $('planPickerGrid').classList.remove('hidden');
+      $('paywallQrSection').classList.remove('hidden');
+      $('payOrderForm').classList.remove('hidden');
+      renderPaywallPlanSelection();
+      if (latestOrder && latestOrder.status === 'rejected') {
+        statusBox.className = 'pay-order-status rejected';
+        statusBox.innerHTML = `<strong>⚠️ 上次申请未通过</strong><br/>
+          ${latestOrder.admin_note ? `管理员说明：${clean(latestOrder.admin_note)}<br/>` : ''}
+          请核实付款信息后重新提交。`;
+      } else {
+        statusBox.className = 'pay-order-status hidden';
+      }
+    }
+
+    revealOverlay('paywallOverlay');
+  }
+
+  function clearSelectedProof() {
+    selectedProofFile = null;
+    if (selectedProofPreviewUrl) {
+      URL.revokeObjectURL(selectedProofPreviewUrl);
+      selectedProofPreviewUrl = '';
+    }
+    if ($('payProofFile')) $('payProofFile').value = '';
+    if ($('payProofFileName')) $('payProofFileName').textContent = '未选择图片（可选）';
+    if ($('payProofPreviewWrap')) $('payProofPreviewWrap').classList.add('hidden');
+  }
+
   async function refreshSetupCloudState() {
     if (!currentUser) return;
+
+    await refreshAccessAndOrders();
 
     // 1. Check offline pending submission retry
     const hasPending = Boolean(exam && exam.ownerUserId === currentUser.id && exam.submitted && exam.cloudPendingSubmit);
@@ -582,6 +855,9 @@
       store.remove(STORAGE);
     }
     exam = null;
+    accessStatus = null;
+    myPaymentOrders = [];
+    clearSelectedProof();
     myHistory = [];
     myWrongQuestions = [];
     myLoginLogs = [];
@@ -814,30 +1090,50 @@
   }
 
   async function startNewExam(values) {
+    if (currentUser) {
+      await refreshAccessAndOrders();
+      if (accessStatus && accessStatus.paywall_enabled && !accessStatus.can_start_new_exam) {
+        showToast('免费体验场次已用完，请扫码开通永久完整版');
+        await openPaywallModal();
+        return;
+      }
+    }
+
     const startBtn = $('startBtn');
     startBtn.disabled = true;
     startBtn.textContent = '正在组卷并同步云端...';
     try {
-      exam = createExam(values.person, values.phone, values.dept, values.version);
-      currentIndex = 0;
+      const candidateExam = createExam(values.person, values.phone, values.dept, values.version);
       store.set(PREFS, { name: values.person, phone: values.phone, department: values.dept, version: values.version });
 
       if (currentUser) {
         try {
           await CLOUD.abandonOtherActiveExams(currentUser.id);
-          const created = await CLOUD.createCloudExam(currentUser.id, exam, 'web');
-          exam.cloudSessionId = created.id;
+          const created = await CLOUD.createCloudExam(currentUser.id, candidateExam, 'web');
+          candidateExam.cloudSessionId = created.id;
           // Save preferred department silently to profile
           CLOUD.updateProfile(currentUser.id, {
             default_department: values.dept,
             default_version: Number(values.version)
           }).then((p) => { currentProfile = p; updateUserUI(); }).catch(() => {});
         } catch (cloudErr) {
+          if (cloudErr && cloudErr.code === 'PAYWALL_REQUIRED') {
+            await refreshAccessAndOrders();
+            showToast('免费体验场次已用完，请扫码开通永久完整版');
+            await openPaywallModal();
+            return;
+          }
+          if (accessStatus && accessStatus.paywall_enabled && !accessStatus.has_full_access) {
+            showToast('无法校验云端体验额度，请检查网络后重试');
+            return;
+          }
           console.warn('Cloud exam init fallback to local:', cloudErr.message);
           showToast('云端建卷暂时不可用，已先在本地开考');
         }
       }
 
+      exam = candidateExam;
+      currentIndex = 0;
       activeCloudSessionRow = null;
       saveExam();
       $('resumeBtn').classList.add('hidden');
@@ -920,13 +1216,25 @@
 
   async function loadProfileData() {
     if (!currentUser) return;
+    await refreshAccessAndOrders();
     $('profileHeaderSub').textContent = `${currentProfile.full_name}（${currentProfile.login_id}）`;
     fillProfileEditForm();
+
+    const wrongLocked = Boolean(accessStatus && accessStatus.paywall_enabled && !accessStatus.has_full_access);
+    $('wrongLockedBox').classList.toggle('hidden', !wrongLocked);
+    $('wrongUnlockedWrap').classList.toggle('hidden', wrongLocked);
+    if (wrongLocked) {
+      const wCount = Number((accessStatus && accessStatus.unmastered_wrong_count) || 0);
+      $('wrongLockedDesc').textContent = wCount > 0
+        ? `系统已为您云端归档 ${wCount} 道错题。开通永久完整版会员后，即可随时按科室筛选、在线交互重练并标记掌握状态。`
+        : '开通永久完整版会员后，交卷错题将自动归档至云端错题本，支持按科室筛选与在线交互重练。';
+    }
+    renderProfileKpis();
 
     try {
       const [history, wrongs, logs] = await Promise.all([
         CLOUD.fetchExamHistory(currentUser.id),
-        CLOUD.fetchWrongQuestions(currentUser.id),
+        wrongLocked ? Promise.resolve([]) : CLOUD.fetchWrongQuestions(currentUser.id),
         CLOUD.fetchMyLoginLogs(currentUser.id, 15)
       ]);
       myHistory = history;
@@ -935,7 +1243,7 @@
 
       renderProfileKpis();
       renderHistoryList();
-      renderWrongList();
+      if (!wrongLocked) renderWrongList();
       renderMyLoginLogs();
     } catch (err) {
       showToast('加载个人数据失败：' + err.message);
@@ -956,7 +1264,10 @@
     const scores = myHistory.map((h) => Number(h.score)).filter((n) => Number.isFinite(n));
     const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '--';
     const best = scores.length ? Math.max(...scores) : '--';
-    const unmastered = myWrongQuestions.filter((w) => !w.mastered).length;
+    const wrongLocked = Boolean(accessStatus && accessStatus.paywall_enabled && !accessStatus.has_full_access);
+    const unmastered = wrongLocked
+      ? Number((accessStatus && accessStatus.unmastered_wrong_count) || 0)
+      : myWrongQuestions.filter((w) => !w.mastered).length;
 
     $('kpiMyExams').textContent = String(count);
     $('kpiMyAvg').textContent = String(avg);
@@ -1134,6 +1445,8 @@
 
   function switchAdminTab(tab) {
     document.querySelectorAll('[data-admin-tab]').forEach((b) => b.classList.toggle('active', b.dataset.adminTab === tab));
+    $('adminTabPayments').classList.toggle('hidden', tab !== 'payments');
+    $('adminTabPaysettings').classList.toggle('hidden', tab !== 'paysettings');
     $('adminTabUsers').classList.toggle('hidden', tab !== 'users');
     $('adminTabStats').classList.toggle('hidden', tab !== 'stats');
     $('adminTabLogins').classList.toggle('hidden', tab !== 'logins');
@@ -1158,17 +1471,99 @@
   function renderAdminSummary() {
     if (!adminSummary) return;
     const t = adminSummary.totals || {};
+    const pendingCount = Number(t.pending_orders ?? 0);
     $('admTotalUsers').textContent = String(t.total_users ?? 0);
-    $('admActive7d').textContent = String(t.active_users_7d ?? 0);
-    $('admTotalLogins').textContent = String(t.total_logins ?? 0);
+    $('admPaidUsers').textContent = String(t.paid_users ?? 0);
+    $('admPendingOrders').textContent = String(pendingCount);
     $('admSubmittedExams').textContent = String(t.total_submitted_exams ?? 0);
     $('admAvgScore').textContent = t.total_submitted_exams ? String(t.avg_score) : '--';
     $('admPassRate').textContent = t.total_submitted_exams ? `${t.pass_rate}%` : '--';
 
+    const badge = $('admPendingBadge');
+    if (badge) {
+      badge.textContent = String(pendingCount);
+      badge.classList.toggle('hidden', pendingCount <= 0);
+    }
+
+    renderAdminOrders();
+    fillAdminPaySettingsForm();
     renderAdminUsers();
     renderAdminDeptStats();
     renderAdminRecentExams();
     renderAdminRecentLogins();
+  }
+
+  function renderAdminOrders() {
+    const orders = (adminSummary && Array.isArray(adminSummary.payment_orders)) ? adminSummary.payment_orders : [];
+    const filtered = adminOrderFilter === 'all' ? orders : orders.filter((o) => o.status === adminOrderFilter);
+    const el = $('adminOrdersList');
+    if (!filtered.length) {
+      el.innerHTML = `<div class="empty-state">${adminOrderFilter === 'pending' ? '当前暂无待审核的付款申请' : '暂无相应付款申请记录'}</div>`;
+      return;
+    }
+
+    const statusBadge = {
+      pending: '<span class="member-badge pending">待审核</span>',
+      approved: '<span class="member-badge paid">已通过</span>',
+      rejected: '<span class="status-badge disabled">已驳回</span>'
+    };
+
+    el.innerHTML = filtered.map((o) => {
+      const isSingle = o.plan_type === 'single_pass';
+      const qty = Math.max(1, Number(o.quantity || 1));
+      const planBadge = isSingle
+        ? `<span class="plan-tag">次卡 × ${qty} 次</span>`
+        : '<span class="plan-tag permanent">永久完整版</span>';
+      const approveText = isSingle ? `通过并发放 ${qty} 次额度` : '通过并永久开通';
+      return `
+      <article class="order-card ${o.status === 'pending' ? 'pending' : ''}">
+        <div class="order-head">
+          <div>
+            <div class="admin-user-name">
+              <strong>${clean(o.full_name || o.payer_name)}</strong>
+              ${planBadge}
+              ${statusBadge[o.status] || ''}
+            </div>
+            <div style="font-size:12px;color:#64748b;margin-top:4px">
+              账号：${clean(o.login_id)}${o.phone && o.phone !== o.login_id ? ' · 手机：' + clean(o.phone) : ''}
+            </div>
+          </div>
+          <div style="text-align:right">
+            <div class="order-amount">¥${Number(o.amount_yuan || 0).toFixed(2)}</div>
+            <small style="font-size:11px;color:#8592a6">${formatShortDate(o.created_at)}</small>
+          </div>
+        </div>
+        <div class="order-meta">
+          <div><b>付款人备注：</b>${clean(o.payer_name || '--')}</div>
+          ${o.trade_no ? `<div><b>支付宝单号/备注：</b>${clean(o.trade_no)}</div>` : ''}
+          ${o.payer_note ? `<div><b>补充说明：</b>${clean(o.payer_note)}</div>` : ''}
+          ${o.admin_note ? `<div><b>审核备注：</b>${clean(o.admin_note)}（${formatShortDate(o.reviewed_at)}）</div>` : ''}
+        </div>
+        <div class="order-actions">
+          ${o.proof_path ? `<button type="button" class="mini-ghost-btn" data-view-proof="${clean(o.proof_path)}" data-proof-title="${clean(o.full_name || o.payer_name)}的付款截图">查看付款截图</button>` : '<span style="font-size:12px;color:#94a3b8">未附截图</span>'}
+          ${o.status === 'pending'
+            ? `<button type="button" class="mini-success-btn" data-approve-order="${o.id}" data-order-plan="${clean(o.plan_type || 'permanent')}" data-order-qty="${qty}" data-order-label="${clean(o.full_name || o.payer_name)}（${clean(o.login_id)}）">${approveText}</button>
+               <button type="button" class="mini-danger-btn" data-reject-order="${o.id}" data-order-label="${clean(o.full_name || o.payer_name)}（${clean(o.login_id)}）">驳回</button>`
+            : ''
+          }
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  function fillAdminPaySettingsForm() {
+    const s = (adminSummary && adminSummary.app_settings) || {};
+    $('cfgPaywallEnabled').checked = Boolean(s.paywall_enabled);
+    $('cfgPriceYuan').value = s.price_yuan != null ? Number(s.price_yuan).toFixed(2) : '19.90';
+    $('cfgSinglePassPrice').value = s.single_pass_price_yuan != null ? Number(s.single_pass_price_yuan).toFixed(2) : '5.00';
+    $('cfgFreeTrialLimit').value = s.free_trial_limit != null ? String(s.free_trial_limit) : '1';
+    $('cfgPlanTitle').value = s.plan_title || '永久完整版会员';
+    $('cfgPlanSubtitle').value = s.plan_subtitle || '';
+    $('cfgPaymentInstructions').value = s.payment_instructions || '';
+    $('cfgContactNote').value = s.contact_note || '';
+    adminQrUrlDraft = s.alipay_qr_url || 'assets/alipay-qr.png';
+    $('cfgQrPreview').src = adminQrUrlDraft;
+    $('cfgQrUrlHint').textContent = '当前收款码：' + adminQrUrlDraft;
   }
 
   function renderAdminUsers() {
@@ -1186,15 +1581,26 @@
 
     container.innerHTML = filtered.map((u) => {
       const isAdmin = u.role === 'admin';
+      const isPaid = u.membership_status === 'active';
       const activeBadge = u.is_active
         ? '<span class="status-badge active">正常</span>'
         : '<span class="status-badge disabled">已停用</span>';
       const roleBadge = isAdmin
         ? '<span class="role-badge">管理员</span>'
         : '<span class="role-badge student">学员</span>';
+      const credits = Number(u.exam_credits || 0);
+      const memberBadge = isAdmin
+        ? ''
+        : isPaid
+          ? '<span class="member-badge paid">永久会员</span>'
+          : credits > 0
+            ? `<span class="member-badge free">次卡 +${credits} 次</span>`
+            : '<span class="member-badge free">免费体验</span>';
       const actionsHtml = isAdmin
         ? '<span style="font-size:12px;color:#94a3b8">管理员受数据库保护</span>'
-        : `<button type="button" class="mini-ghost-btn" data-admin-reset="${clean(u.id)}" data-admin-label="${clean(u.full_name)}（${clean(u.login_id)}）">重置密码</button>
+        : `<button type="button" class="${isPaid ? 'mini-ghost-btn' : 'mini-success-btn'}" data-admin-member="${clean(u.id)}" data-member-next="${isPaid ? '0' : '1'}" data-admin-label="${clean(u.full_name)}">${isPaid ? '取消会员' : '开通永久会员'}</button>
+           ${!isPaid ? `<button type="button" class="mini-ghost-btn" data-admin-credit="${clean(u.id)}" data-admin-label="${clean(u.full_name)}">+1 次卡</button>` : ''}
+           <button type="button" class="mini-ghost-btn" data-admin-reset="${clean(u.id)}" data-admin-label="${clean(u.full_name)}（${clean(u.login_id)}）">重置密码</button>
            <button type="button" class="${u.is_active ? 'mini-danger-btn' : 'mini-primary-btn'}" data-admin-toggle="${clean(u.id)}" data-active-next="${u.is_active ? '0' : '1'}" data-admin-label="${clean(u.full_name)}">${u.is_active ? '停用账号' : '恢复启用'}</button>`;
 
       return `<article class="admin-user-card">
@@ -1203,6 +1609,7 @@
             <div class="admin-user-name">
               <strong>${clean(u.full_name)}</strong>
               ${roleBadge}
+              ${memberBadge}
               ${activeBadge}
             </div>
             <div style="font-size:12px;color:#64748b;margin-top:4px">
@@ -1434,7 +1841,81 @@
       });
     });
 
-    // Logout & Migration & Cloud Resume
+    // Logout, Paywall & Migration & Cloud Resume
+    $('membershipStripBtn').addEventListener('click', () => openPaywallModal());
+    $('wrongUnlockBtn').addEventListener('click', () => openPaywallModal('permanent'));
+    $('profOpenPaywallBtn').addEventListener('click', () => openPaywallModal());
+
+    document.querySelectorAll('[data-pay-plan]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedPayPlan = btn.dataset.payPlan === 'single_pass' ? 'single_pass' : 'permanent';
+        renderPaywallPlanSelection();
+      });
+    });
+    $('payQtyMinus').addEventListener('click', () => {
+      selectedPayQty = Math.max(1, selectedPayQty - 1);
+      renderPaywallPlanSelection();
+    });
+    $('payQtyPlus').addEventListener('click', () => {
+      selectedPayQty = Math.min(20, selectedPayQty + 1);
+      renderPaywallPlanSelection();
+    });
+
+    $('payProofPickBtn').addEventListener('click', () => $('payProofFile').click());
+    $('payProofFile').addEventListener('change', (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      clearSelectedProof();
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) { showToast('截图不能超过 5 MB'); return; }
+      selectedProofFile = file;
+      selectedProofPreviewUrl = URL.createObjectURL(file);
+      $('payProofFileName').textContent = file.name;
+      $('payProofPreviewImg').src = selectedProofPreviewUrl;
+      $('payProofPreviewWrap').classList.remove('hidden');
+    });
+    $('payProofClearBtn').addEventListener('click', clearSelectedProof);
+
+    $('payOrderForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      setFormError('payOrderError', '');
+      const payerName = $('payPayerName').value.trim();
+      const tradeNo = $('payTradeNo').value.trim();
+      const payerNote = $('payPayerNote').value.trim();
+      if (!payerName) { setFormError('payOrderError', '请填写付款人姓名或备注'); return; }
+      if (!tradeNo && !selectedProofFile) {
+        setFormError('payOrderError', '请至少填写支付宝交易单号/备注，或上传付款截图以便管理员核对');
+        return;
+      }
+
+      const btn = $('payOrderSubmitBtn');
+      btn.disabled = true;
+      btn.textContent = selectedProofFile ? '正在上传截图并提交...' : '正在提交申请...';
+      try {
+        const amount = computeSelectedPayAmount();
+        await CLOUD.submitPaymentOrder({
+          userId: currentUser.id,
+          loginId: currentProfile.login_id,
+          payerName,
+          planType: selectedPayPlan,
+          quantity: selectedPayPlan === 'single_pass' ? selectedPayQty : 1,
+          amountYuan: amount,
+          tradeNo,
+          payerNote,
+          proofFile: selectedProofFile
+        });
+        $('payTradeNo').value = '';
+        $('payPayerNote').value = '';
+        clearSelectedProof();
+        await openPaywallModal();
+        showToast('付款申请已提交，管理员审核通过后立即生效');
+      } catch (err) {
+        setFormError('payOrderError', err.message || '提交失败');
+      } finally {
+        btn.disabled = false;
+        renderPaywallPlanSelection();
+      }
+    });
+
     $('quickLogoutBtn').addEventListener('click', () => {
       if (window.confirm('确认退出当前账号吗？')) handleLogout();
     });
@@ -1706,7 +2187,167 @@
     $('adminRefreshBtn').addEventListener('click', loadAdminDashboard);
     $('adminUserSearch').addEventListener('input', renderAdminUsers);
 
+    document.querySelectorAll('[data-order-filter]').forEach((b) => b.addEventListener('click', () => {
+      adminOrderFilter = b.dataset.orderFilter;
+      document.querySelectorAll('[data-order-filter]').forEach((x) => x.classList.toggle('filter-selected', x === b));
+      renderAdminOrders();
+    }));
+
+    $('adminOrdersList').addEventListener('click', async (e) => {
+      const viewBtn = e.target.closest('[data-view-proof]');
+      if (viewBtn) {
+        const path = viewBtn.dataset.viewProof;
+        showToast('正在加载付款截图...');
+        try {
+          const signedUrl = await CLOUD.getPaymentProofSignedUrl(path);
+          $('proofPreviewTitle').textContent = viewBtn.dataset.proofTitle || '付款凭证截图';
+          $('proofPreviewImg').src = signedUrl;
+          revealOverlay('proofPreviewOverlay');
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
+
+      const approveBtn = e.target.closest('[data-approve-order]');
+      if (approveBtn) {
+        const orderId = Number(approveBtn.dataset.approveOrder);
+        const label = approveBtn.dataset.orderLabel || '该学员';
+        const isSingle = approveBtn.dataset.orderPlan === 'single_pass';
+        const qty = Math.max(1, Number(approveBtn.dataset.orderQty || 1));
+        const confirmMsg = isSingle
+          ? `确认已核对到账，通过「${label}」的次卡申请并为其发放 ${qty} 次模拟考额度吗？`
+          : `确认已核对到账，通过「${label}」的付款申请并为其永久开通会员吗？`;
+        if (!window.confirm(confirmMsg)) return;
+        approveBtn.disabled = true;
+        try {
+          await CLOUD.adminReviewPaymentOrder(orderId, 'approved', isSingle ? `核对到账，发放次卡 +${qty} 次` : '核对到账，已永久开通');
+          showToast(isSingle ? `已为 ${label} 发放 ${qty} 次模拟考额度` : `已为 ${label} 永久开通会员`);
+          await loadAdminDashboard();
+        } catch (err) {
+          showToast(err.message);
+          approveBtn.disabled = false;
+        }
+        return;
+      }
+
+      const rejectBtn = e.target.closest('[data-reject-order]');
+      if (rejectBtn) {
+        adminRejectTarget = { id: Number(rejectBtn.dataset.rejectOrder), label: rejectBtn.dataset.orderLabel || '该学员' };
+        $('adminRejectTargetDesc').textContent = `驳回「${adminRejectTarget.label}」的付款申请，学员可重新提交`;
+        $('adminRejectReasonInput').value = '';
+        revealOverlay('adminRejectOverlay');
+        $('adminRejectReasonInput').focus();
+      }
+    });
+
+    $('cancelAdminReject').addEventListener('click', () => {
+      adminRejectTarget = null;
+      hideOverlay('adminRejectOverlay');
+    });
+    $('confirmAdminReject').addEventListener('click', async () => {
+      if (!adminRejectTarget) return;
+      const reason = $('adminRejectReasonInput').value.trim() || '暂未核对到账，请核实交易号或截图后重新提交';
+      const btn = $('confirmAdminReject');
+      btn.disabled = true;
+      try {
+        await CLOUD.adminReviewPaymentOrder(adminRejectTarget.id, 'rejected', reason);
+        hideOverlay('adminRejectOverlay');
+        showToast('已驳回该付款申请');
+        adminRejectTarget = null;
+        await loadAdminDashboard();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $('cfgQrUploadBtn').addEventListener('click', () => $('cfgQrFileInput').click());
+    $('cfgQrFileInput').addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const btn = $('cfgQrUploadBtn');
+      btn.disabled = true;
+      btn.textContent = '上传中...';
+      try {
+        const publicUrl = await CLOUD.adminUploadAlipayQr(file);
+        adminQrUrlDraft = publicUrl;
+        $('cfgQrPreview').src = publicUrl;
+        $('cfgQrUrlHint').textContent = '当前收款码：' + publicUrl;
+        showToast('新收款码已上传，请点击下方“保存收费设置”生效');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '上传 / 更换收款码图片';
+        $('cfgQrFileInput').value = '';
+      }
+    });
+    $('cfgQrResetBtn').addEventListener('click', () => {
+      adminQrUrlDraft = 'assets/alipay-qr.png';
+      $('cfgQrPreview').src = adminQrUrlDraft;
+      $('cfgQrUrlHint').textContent = '当前收款码：' + adminQrUrlDraft;
+      showToast('已恢复默认去姓名收款码，点击“保存收费设置”生效');
+    });
+
+    $('adminPaySettingsForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = $('cfgSaveBtn');
+      btn.disabled = true;
+      btn.textContent = '保存中...';
+      try {
+        await CLOUD.adminUpdateAppSettings(currentUser.id, {
+          paywall_enabled: $('cfgPaywallEnabled').checked,
+          price_yuan: Number($('cfgPriceYuan').value || 0),
+          single_pass_price_yuan: Number($('cfgSinglePassPrice').value || 0),
+          free_trial_limit: Number($('cfgFreeTrialLimit').value || 0),
+          plan_title: $('cfgPlanTitle').value.trim(),
+          plan_subtitle: $('cfgPlanSubtitle').value.trim(),
+          payment_instructions: $('cfgPaymentInstructions').value.trim(),
+          contact_note: $('cfgContactNote').value.trim(),
+          alipay_qr_url: adminQrUrlDraft
+        });
+        await Promise.all([loadAdminDashboard(), refreshAccessAndOrders()]);
+        showToast('收费设置已保存并实时生效！');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '保存收费设置';
+      }
+    });
+
     $('adminUsersList').addEventListener('click', async (e) => {
+      const creditBtn = e.target.closest('[data-admin-credit]');
+      if (creditBtn) {
+        const uid = creditBtn.dataset.adminCredit;
+        const label = creditBtn.dataset.adminLabel || '该学员';
+        if (!window.confirm(`确定为「${label}」手动增加 1 次模拟考次卡额度吗？`)) return;
+        try {
+          await CLOUD.adminAddExamCredits(uid, 1);
+          showToast(`已为 ${label} 增加 1 次考试额度`);
+          await loadAdminDashboard();
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
+      const memBtn = e.target.closest('[data-admin-member]');
+      if (memBtn) {
+        const uid = memBtn.dataset.adminMember;
+        const nextActive = memBtn.dataset.memberNext === '1';
+        const label = memBtn.dataset.adminLabel || '该学员';
+        if (!window.confirm(`确定要${nextActive ? '为「' + label + '」手动开通永久会员' : '取消「' + label + '」的会员资格'}吗？`)) return;
+        try {
+          await CLOUD.adminSetMembership(uid, nextActive, nextActive ? '管理员手动开通' : '管理员手动恢复免费状态');
+          showToast(nextActive ? `已为 ${label} 开通永久会员` : `已取消 ${label} 的会员资格`);
+          await loadAdminDashboard();
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
       const rstBtn = e.target.closest('[data-admin-reset]');
       if (rstBtn) {
         adminResetTarget = { id: rstBtn.dataset.adminReset, label: rstBtn.dataset.adminLabel };
@@ -1759,10 +2400,12 @@
       if (!users.length) { showToast('暂无用户数据可导出'); return; }
       downloadCsv(
         `出科考核_用户名单_${new Date().toISOString().slice(0, 10)}.csv`,
-        ['账号', '姓名', '手机号', '学号', '常用科室', '角色', '状态', '登录次数', '交卷次数', '平均分', '最高分', '待攻克错题', '最近登录时间', '注册时间'],
+        ['账号', '姓名', '手机号', '学号', '常用科室', '角色', '会员状态', '账号状态', '登录次数', '交卷次数', '平均分', '最高分', '待攻克错题', '最近登录时间', '注册时间'],
         users.map((u) => [
           u.login_id, u.full_name, u.phone, u.student_no, u.default_department,
-          u.role === 'admin' ? '管理员' : '学员', u.is_active ? '正常' : '已停用',
+          u.role === 'admin' ? '管理员' : '学员',
+          u.role === 'admin' ? '免付费' : (u.membership_status === 'active' ? '永久会员' : '免费体验'),
+          u.is_active ? '正常' : '已停用',
           u.login_count, u.submitted_count, u.avg_score ?? '', u.best_score ?? '',
           u.unmastered_wrong, formatDateTime(u.last_login_at), formatDateTime(u.created_at)
         ])
